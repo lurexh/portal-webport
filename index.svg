@@ -860,7 +860,7 @@
               <span id="txt-file">Awaiting launch</span>
               <span id="txt-bytes">0.0 MB / 984.3 MB</span>
             </div>
-            <p class="progress-credit">Browser edition by Anklebiter · Source WASM: weliveinhell / nillerusr · Portal port: woahhcrackers / AlexBoops / sussyahhblud · HL2 web lineage: slqnt · Original game © Valve</p>
+            <p class="progress-credit">Browser edition by Anklebiter</p>
           </section>
         </div>
 
@@ -873,22 +873,6 @@
 
       <section class="credits-row" aria-label="Project credits">
         <div>
-          <span>Original game</span>
-          <strong>Valve Corporation</strong>
-        </div>
-        <div>
-          <span>Source WASM engine</span>
-          <strong>weliveinhell · nillerusr</strong>
-        </div>
-        <div>
-          <span>Portal browser port</span>
-          <strong>woahhcrackers · AlexBoops · sussyahhblud</strong>
-        </div>
-        <div>
-          <span>Half-Life 2 web lineage</span>
-          <strong>slqnt</strong>
-        </div>
-        <div>
           <span>Browser edition</span>
           <strong>Anklebiter</strong>
         </div>
@@ -899,7 +883,7 @@
   </div>
 
   <div id="ingame-credits" class="ingame-credits" hidden="hidden">
-    <span>Portal Webport by Anklebiter · Original game © Valve · Source WASM: weliveinhell / nillerusr · Portal port: woahhcrackers / AlexBoops / sussyahhblud</span>
+    <span>Portal Webport by Anklebiter</span>
     <button id="ingame-credits-open" type="button">Credits &amp; Info</button>
   </div>
 
@@ -914,32 +898,12 @@
       </header>
 
       <div class="modal-content">
-        <p class="callout">An unofficial, non-commercial fan-made browser port of Portal. Built on the open-source Source engine WebAssembly work of the community, with a fresh launcher, credits system, save/audio fixes and browser polish.</p>
+        <p class="callout">An unofficial, non-commercial fan-made browser port of Portal, with a fresh launcher, save/audio fixes and browser polish.</p>
 
         <dl class="credit-list">
           <div>
-            <dt>Original game</dt>
-            <dd>Portal (2007) — Valve Corporation. All game assets, writing, music, voice work, characters and trademarks belong to Valve.</dd>
-          </div>
-          <div>
-            <dt>Source WASM engine</dt>
-            <dd>weliveinhell’s Source engine WebAssembly port, built on nillerusr’s Source engine work and the upstream Source engine contributors.</dd>
-          </div>
-          <div>
-            <dt>Portal browser port</dt>
-            <dd>crackers / woahhcrackers for the earlier Portal browser build; AlexBoops for the portal-1-port repository; sussyahhblud for portalweb source and build pipeline. Additional thanks to all contributors and mirrors.</dd>
-          </div>
-          <div>
-            <dt>Half-Life 2 web lineage</dt>
-            <dd>slqnt and contributors, whose Half-Life 2 browser port work helped make the Portal conversion possible.</dd>
-          </div>
-          <div>
             <dt>Browser edition</dt>
             <dd>Anklebiter — launcher and visual polish, credits on loading and menu screens, browser save persistence, audio and memory fixes, asset manifest and UI.</dd>
-          </div>
-          <div>
-            <dt>Open source</dt>
-            <dd>Emscripten, SDL2, OpenAL, and the Source engine and community projects that made this build possible. Their licenses remain in effect.</dd>
           </div>
         </dl>
 

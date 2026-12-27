@@ -1325,7 +1325,8 @@
 
       function attemptFetch() {
         attempt++;
-        return originalFetch(path).then(function(res) {
+        const url = path + '?v=' + attempt;
+        return originalFetch(url).then(function(res) {
           if (!res.ok) {
             const err = new Error('Failed to read chunk ' + path + ' (' + res.status + ')');
             err.httpStatus = res.status;
@@ -1340,9 +1341,9 @@
           return buf;
         }).catch(function(err) {
           const status = err && err.httpStatus;
-          const retryable = !(status >= 400 && status < 500 && status !== 408 && status !== 429);
-          if (!retryable || attempt >= 3) throw err;
-          return new Promise(function(resolve) { setTimeout(resolve, 400 * attempt); }).then(attemptFetch);
+          const retryable = !status || status === 403 || status === 408 || status === 429 || status >= 500;
+          if (!retryable || attempt >= 4) throw err;
+          return new Promise(function(resolve) { setTimeout(resolve, 500 * attempt); }).then(attemptFetch);
         });
       }
 
@@ -1790,8 +1791,8 @@
     var Module = {
       canvas: canvasElement,
       mainScriptUrlOrBlob: (function() {
-        try { return new URL('index.js', document.baseURI || window.location.href).href; }
-        catch (e) { return 'index.js'; }
+        try { return new URL('index.js?v=3', document.baseURI || window.location.href).href; }
+        catch (e) { return 'index.js?v=3'; }
       })(),
       locateFile: function(path) { return path; },
       totalDependencies: 0,
@@ -1916,7 +1917,15 @@
         updateUI('BOOTING ENGINE', 'Preparing WebAssembly runtime…');
 
         updateUI('VERIFYING ENGINE', 'Downloading index.wasm…');
-        const wasmRes = await originalFetch('index.wasm');
+        let wasmRes;
+        for (let attempt = 1; attempt <= 4; attempt++) {
+          wasmRes = await originalFetch('index.wasm?v=' + attempt);
+          if (wasmRes.ok) break;
+          const status = wasmRes.status;
+          const retryable = status === 403 || status === 408 || status === 429 || status >= 500;
+          if (!retryable || attempt === 4) break;
+          await new Promise(function(resolve) { setTimeout(resolve, 500 * attempt); });
+        }
         if (!wasmRes.ok) throw new Error('Missing index.wasm (' + wasmRes.status + ')');
         const wasmBytes = await wasmRes.arrayBuffer();
 
@@ -1941,7 +1950,7 @@
         await new Promise(function(resolve, reject) {
           const script = document.createElement('script');
           script.type = 'text/javascript';
-          script.src = 'index.js';
+          script.src = 'index.js?v=3';
           script.onload = resolve;
           script.onerror = function() { reject(new Error('Failed loading local index.js')); };
           document.body.appendChild(script);

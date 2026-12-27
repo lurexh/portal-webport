@@ -285,70 +285,77 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 			])
 		}
 
-		let resolve, reject
-		const promise = new Promise((res, rej) => { resolve = res; reject = rej })
-
-		const xhr = new XMLHttpRequest()
-		xhr.responseType = 'arraybuffer'
-		xhr.onprogress = e => {
-			const total = e && e.total ? e.total : 0
-			this.setProgress(mapName, total ? e.loaded / total : 0)
-		}
-
-		xhr.onerror = () => {
-			reject(new Error(`cannot load map ${mapName}`))
-		}
-
-		xhr.onload = e => {
+		let response
+		for (let attempt = 1; attempt <= 4; attempt++) {
 			try {
-				const status = xhr.status || 0
-				if (status && (status < 200 || status >= 300)) {
-					throw new Error(`cannot load map ${mapName}: HTTP ${status}`)
-				}
-				const response = xhr.response
-				if (!response || !response.byteLength) {
-					throw new Error(`cannot load map ${mapName}: empty or missing archive`)
-				}
-				this.setProgress(mapName, 1)
-				const dv = new DataView(response)
-
-				let offset = 0
-
-				// data format: { pathLen: uint32le, dataLen: uint32le, path: bytes, blob: bytes }[]
-				while(offset < dv.byteLength) {
-					if (offset + 8 > dv.byteLength) throw new Error(`invalid archive header in ${mapName}`)
-					const pathLen = dv.getInt32(offset, true)
-					const dataLen = dv.getInt32(offset + 4, true)
-					if (pathLen <= 0 || pathLen > 4096 || dataLen < 0 || offset + 8 + pathLen + dataLen > dv.byteLength) {
-						throw new Error(`invalid archive record in ${mapName}`)
+				response = await new Promise((resolve, reject) => {
+					const xhr = new XMLHttpRequest()
+					xhr.responseType = 'arraybuffer'
+					xhr.onprogress = e => {
+						const total = e && e.total ? e.total : 0
+						this.setProgress(mapName, total ? e.loaded / total : 0)
 					}
-					const path = new TextDecoder().decode(new DataView(
-						dv.buffer,
-						dv.byteOffset + offset + 8,
-						pathLen
-					))
-					const blob = new Uint8Array(
-						dv.buffer,
-						dv.byteOffset + offset + 8 + pathLen,
-						dataLen
-					)
-					offset += 8 + pathLen + dataLen
-
-					const slash = path.lastIndexOf('/')
-					const dir = slash > 0 ? path.slice(0, slash) : '/'
-					FS.mkdirTree(dir)
-					FS.writeFile(path, blob)
-				}
-
-				resolve()
-			} catch(err) {
-				reject(err)
+					xhr.onerror = () => {
+						const err = new Error(`cannot load map ${mapName}`)
+						err.httpStatus = xhr.status || 0
+						reject(err)
+					}
+					xhr.onload = () => {
+						const status = xhr.status || 0
+						if (status && (status < 200 || status >= 300)) {
+							const err = new Error(`cannot load map ${mapName}: HTTP ${status}`)
+							err.httpStatus = status
+							reject(err)
+							return
+						}
+						const body = xhr.response
+						if (!body || !body.byteLength) {
+							reject(new Error(`cannot load map ${mapName}: empty or missing archive`))
+							return
+						}
+						resolve(body)
+					}
+					xhr.open('GET', `chunks/${mapName}.data?v=${attempt}`, true)
+					xhr.send()
+				})
+				break
+			} catch (err) {
+				const status = err && (err.httpStatus || 0)
+				const retryable = !status || status === 403 || status === 408 || status === 429 || status >= 500
+				if (!retryable || attempt >= 4) throw err
+				await new Promise(resolve => setTimeout(resolve, 500 * attempt))
 			}
 		}
-		xhr.open('GET', `chunks/${mapName}.data`, true)
-		xhr.send()
+		this.setProgress(mapName, 1)
+		const dv = new DataView(response)
 
-		return promise
+		let offset = 0
+
+		// data format: { pathLen: uint32le, dataLen: uint32le, path: bytes, blob: bytes }[]
+		while(offset < dv.byteLength) {
+			if (offset + 8 > dv.byteLength) throw new Error(`invalid archive header in ${mapName}`)
+			const pathLen = dv.getInt32(offset, true)
+			const dataLen = dv.getInt32(offset + 4, true)
+			if (pathLen <= 0 || pathLen > 4096 || dataLen < 0 || offset + 8 + pathLen + dataLen > dv.byteLength) {
+				throw new Error(`invalid archive record in ${mapName}`)
+			}
+			const path = new TextDecoder().decode(new DataView(
+				dv.buffer,
+				dv.byteOffset + offset + 8,
+				pathLen
+			))
+			const blob = new Uint8Array(
+				dv.buffer,
+				dv.byteOffset + offset + 8 + pathLen,
+				dataLen
+			)
+			offset += 8 + pathLen + dataLen
+
+			const slash = path.lastIndexOf('/')
+			const dir = slash > 0 ? path.slice(0, slash) : '/'
+			FS.mkdirTree(dir)
+			FS.writeFile(path, blob)
+		}
 	}
 }
 
@@ -551,9 +558,18 @@ if (ENVIRONMENT_IS_WORKER) {
         xhr.send(null);
       });
     }
-    var response = await fetch(url, { credentials: 'same-origin' });
-    if (response.ok) {
-      return response.arrayBuffer();
+    var response;
+    for (var attempt = 1; attempt <= 4; attempt++) {
+      var requestUrl = url;
+      if (attempt > 1) {
+        requestUrl += (url.includes('?') ? '&' : '?') + 'retry=' + attempt;
+      }
+      response = await fetch(requestUrl, { credentials: 'same-origin' });
+      if (response.ok) {
+        return response.arrayBuffer();
+      }
+      var retryable = response.status === 403 || response.status === 408 || response.status === 429 || response.status >= 500;
+      if (!retryable || attempt === 4) break;
     }
     throw new Error(response.status + ' : ' + response.url);
   };

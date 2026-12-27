@@ -55,10 +55,10 @@
     }
 
     #canvas {
-      position: absolute;
+      position: fixed;
       inset: 0;
-      width: 100vw !important;
-      height: 100vh !important;
+      width: 100%;
+      height: 100%;
       display: block;
       outline: none;
       background: #000;
@@ -709,6 +709,30 @@
       line-height: 1.55;
     }
 
+    #map-status {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      z-index: 120;
+      max-width: calc(100vw - 32px);
+      padding: 10px 16px;
+      border: 1px solid rgba(54, 201, 255, 0.45);
+      background: rgba(7, 13, 17, 0.92);
+      color: var(--ink);
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-align: center;
+      pointer-events: none;
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    #map-status.error {
+      border-color: rgba(255, 102, 102, 0.7);
+      color: #ffdada;
+    }
+
     #crash-overlay {
       position: fixed;
       inset: 0;
@@ -826,6 +850,7 @@
 ]]></style>
 
   <canvas id="canvas" tabindex="-1"></canvas>
+  <div id="map-status" role="status" aria-live="polite" hidden="hidden"></div>
 
   <div id="launcher-ui">
     <main class="frame">
@@ -1085,6 +1110,7 @@ if (typeof window === 'undefined') {
     const btnCloseCredits = document.getElementById('btn-close-credits');
     const saveStatus = document.getElementById('save-status');
     const btnClearSaves = document.getElementById('btn-clear-saves');
+    const mapStatus = document.getElementById('map-status');
     const crashOverlay = document.getElementById('crash-overlay');
     const crashTitle = document.getElementById('crash-title');
     const crashLog = document.getElementById('crash-log');
@@ -1167,6 +1193,17 @@ if (typeof window === 'undefined') {
     let g_webgl2 = null;
     let g_modalReturnFocus = null;
     let g_pendingResize = null;
+    let g_engineReady = false;
+    let g_engineWindowReady = false;
+    let g_capturedWasmEnv = null;
+    let g_capturedWasmExports = null;
+    let g_appliedRenderWidth = 0;
+    let g_appliedRenderHeight = 0;
+    let g_appliedViewportWidth = 0;
+    let g_appliedViewportHeight = 0;
+    let g_lastViewportKey = '';
+    let g_viewportSyncTimer = null;
+    let g_engineResizeWarned = false;
     const g_chunkAssembly = Object.create(null);
     const g_keepAssembled = new Set(['background1.data']);
 
@@ -1179,9 +1216,23 @@ if (typeof window === 'undefined') {
       }
     }
 
+    function measureViewport() {
+      let w = Number(window.innerWidth) || 0;
+      let h = Number(window.innerHeight) || 0;
+      if ((!w || !h) && document.documentElement) {
+        w = Number(document.documentElement.clientWidth) || w;
+        h = Number(document.documentElement.clientHeight) || h;
+      }
+      return {
+        width: Math.max(320, Math.round(w || 1280)),
+        height: Math.max(240, Math.round(h || 720))
+      };
+    }
+
     function computePerfProfile() {
-      const w = Math.max(320, Number(window.innerWidth) || 1280);
-      const h = Math.max(240, Number(window.innerHeight) || 720);
+      const viewport = measureViewport();
+      const w = viewport.width;
+      const h = viewport.height;
       const requested = String(queryParam('quality') || '').toLowerCase();
       const mem = Number(navigator.deviceMemory) || 0;
       const cores = Number(navigator.hardwareConcurrency) || 0;
@@ -1192,11 +1243,10 @@ if (typeof window === 'undefined') {
       else if (requested === 'balanced' || requested === 'medium') tier = 'balanced';
       else if (constrained) tier = 'performance';
 
-      const maxW = tier === 'performance' ? 768 : tier === 'balanced' ? 960 : w;
-      const maxH = tier === 'performance' ? 432 : tier === 'balanced' ? 540 : h;
+      const pixelBudget = tier === 'performance' ? 1100000 : tier === 'balanced' ? 1600000 : 0;
       let rw = w, rh = h;
-      if (tier !== 'quality') {
-        const scale = Math.min(1, maxW / w, maxH / h);
+      if (pixelBudget && w * h > pixelBudget) {
+        const scale = Math.sqrt(pixelBudget / (w * h));
         rw = Math.max(320, Math.round((w * scale) / 2) * 2);
         rh = Math.max(180, Math.round((h * scale) / 2) * 2);
       }
@@ -1239,11 +1289,145 @@ if (typeof window === 'undefined') {
       return { tier: tier, width: rw, height: rh, windowWidth: w, windowHeight: h, args: args };
     }
 
-    function enforceCanvasCss() {
+    function enforceCanvasCss(viewport) {
+      const vp = viewport || measureViewport();
       try {
-        canvasElement.style.setProperty('width', '100vw', 'important');
-        canvasElement.style.setProperty('height', '100vh', 'important');
+        canvasElement.style.setProperty('position', 'fixed', 'important');
+        canvasElement.style.setProperty('left', '0', 'important');
+        canvasElement.style.setProperty('top', '0', 'important');
+        canvasElement.style.setProperty('right', 'auto', 'important');
+        canvasElement.style.setProperty('bottom', 'auto', 'important');
+        canvasElement.style.setProperty('width', vp.width + 'px', 'important');
+        canvasElement.style.setProperty('height', vp.height + 'px', 'important');
       } catch (e) {}
+      return vp;
+    }
+
+    function findEngineResizeFunction() {
+      if (window.Module && typeof Module._JSRequestResize === 'function') {
+        return Module._JSRequestResize.bind(Module);
+      }
+      if (g_capturedWasmEnv) {
+        const names = ['_Z15JSRequestResizeii', 'JSRequestResize'];
+        for (let i = 0; i < names.length; i++) {
+          if (typeof g_capturedWasmEnv[names[i]] === 'function') return g_capturedWasmEnv[names[i]];
+        }
+      }
+      return null;
+    }
+
+    function notifyEngineResize(width, height) {
+      if (!g_engineWindowReady) return false;
+      let fn = null;
+      try {
+        fn = findEngineResizeFunction();
+        if (fn) {
+          fn(width, height);
+          return true;
+        }
+      } catch (e) {
+        console.warn('[portal] Engine resize call failed:', e);
+      }
+      try {
+        const ex = g_capturedWasmExports;
+        if (ex && typeof ex.SDL_GetFocusWindow === 'function' && typeof ex.SDL_SetWindowSize === 'function') {
+          const win = ex.SDL_GetFocusWindow();
+          if (win) {
+            ex.SDL_SetWindowSize(win, width, height);
+            return true;
+          }
+        }
+      } catch (e) {
+        console.warn('[portal] SDL resize fallback failed:', e);
+      }
+      if (!g_engineResizeWarned) {
+        g_engineResizeWarned = true;
+        console.warn('[portal] No engine resize hook is available; the next resize will retry.');
+      }
+      return false;
+    }
+
+    function markEngineWindowReady() {
+      if (g_engineWindowReady) return;
+      g_engineWindowReady = true;
+      setTimeout(function() {
+        if (g_launched) applyViewportLayout(true);
+      }, 80);
+    }
+
+    function applyEngineRenderSize(perf) {
+      const notified = notifyEngineResize(perf.width, perf.height);
+      if (!notified) {
+        try {
+          if (!canvasElement.controlTransferredOffscreen) {
+            canvasElement.width = perf.width;
+            canvasElement.height = perf.height;
+          }
+        } catch (e) {
+          console.warn('[portal] Direct canvas resize failed:', e);
+        }
+      }
+      window.portalRenderSize = { width: perf.width, height: perf.height };
+      g_appliedRenderWidth = perf.width;
+      g_appliedRenderHeight = perf.height;
+      g_appliedViewportWidth = perf.windowWidth;
+      g_appliedViewportHeight = perf.windowHeight;
+      g_pendingResize = null;
+      console.info(
+        '[portal] Viewport adjusted:',
+        perf.windowWidth + 'x' + perf.windowHeight,
+        '-> render ' + perf.width + 'x' + perf.height,
+        notified ? '(engine resized)' : '(engine hook pending)'
+      );
+    }
+
+    function applyViewportLayout(force) {
+      const viewport = measureViewport();
+      enforceCanvasCss(viewport);
+      const perf = computePerfProfile();
+      const key = viewport.width + 'x' + viewport.height + ':' + perf.width + 'x' + perf.height;
+      const changed = !!force || key !== g_lastViewportKey;
+      g_lastViewportKey = key;
+      window.portalPerfProfile = {
+        tier: perf.tier,
+        width: perf.width,
+        height: perf.height,
+        windowWidth: perf.windowWidth,
+        windowHeight: perf.windowHeight
+      };
+      if (!g_launched) return perf;
+      if (!g_engineWindowReady) {
+        g_pendingResize = [perf.width, perf.height];
+        return perf;
+      }
+      if (!changed && perf.width === g_appliedRenderWidth && perf.height === g_appliedRenderHeight) {
+        if (g_pendingResize && g_pendingResize[0] === perf.width && g_pendingResize[1] === perf.height) {
+          if (notifyEngineResize(perf.width, perf.height)) {
+            g_appliedViewportWidth = perf.windowWidth;
+            g_appliedViewportHeight = perf.windowHeight;
+            g_pendingResize = null;
+          }
+        }
+        return perf;
+      }
+      if (perf.width !== g_appliedRenderWidth || perf.height !== g_appliedRenderHeight) {
+        applyEngineRenderSize(perf);
+      } else {
+        g_appliedViewportWidth = perf.windowWidth;
+        g_appliedViewportHeight = perf.windowHeight;
+        g_pendingResize = null;
+      }
+      return perf;
+    }
+
+    function scheduleViewportSync(delay) {
+      if (g_viewportSyncTimer) {
+        try { clearTimeout(g_viewportSyncTimer); } catch (e) {}
+      }
+      g_viewportSyncTimer = setTimeout(function() {
+        g_viewportSyncTimer = null;
+        applyViewportLayout(false);
+      }, delay == null ? 80 : delay);
     }
 
     function detectWebGL2() {
@@ -1361,15 +1545,19 @@ if (typeof window === 'undefined') {
     };
 
     window.addEventListener('resize', function() {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      g_pendingResize = [w, h];
-      enforceCanvasCss();
-      if (window.Module && Module._JSRequestResize) {
-        Module._JSRequestResize(w, h);
-        g_pendingResize = null;
-      }
+      scheduleViewportSync(70);
     });
+    window.addEventListener('orientationchange', function() {
+      scheduleViewportSync(260);
+    });
+    document.addEventListener('fullscreenchange', function() {
+      scheduleViewportSync(140);
+    });
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', function() {
+        scheduleViewportSync(90);
+      });
+    }
 
     function resumeAudioStack(allowCreate) {
       if (allowCreate) {
@@ -1923,22 +2111,25 @@ if (typeof window === 'undefined') {
         )) {
           dismissLauncher();
         }
+        if (typeof text === 'string' && (text.includes('IDirect3DDevice9::Create') || text.includes('Game initializing'))) {
+          markEngineWindowReady();
+        }
       },
       printErr: function(text) {
         console.error(text);
         if (typeof text === 'string' && (text.includes('Cache materials') || text.includes('IDirect3DDevice9::Create'))) {
           dismissLauncher();
         }
+        if (typeof text === 'string' && (text.includes('IDirect3DDevice9::Create') || text.includes('Game initializing'))) {
+          markEngineWindowReady();
+        }
         if (/crash|fatal error|exception/i.test(String(text)) && !/pointer lock|GL ERROR|GL_INVALID|failed to load sound|TouchScreen/i.test(String(text))) {
           showCrash(text);
         }
       },
       onRuntimeInitialized: function() {
-        enforceCanvasCss();
-        if (g_pendingResize && Module._JSRequestResize) {
-          Module._JSRequestResize(g_pendingResize[0], g_pendingResize[1]);
-          g_pendingResize = null;
-        }
+        g_engineReady = true;
+        applyViewportLayout(false);
         resumeAudioStack();
         try {
           if (typeof FS !== 'undefined' && FS.analyzePath('/portal/maps/background1.bsp').exists) {
@@ -1963,6 +2154,33 @@ if (typeof window === 'undefined') {
       ]
     };
 
+    function normalizeMapName(mapName) {
+      let name = String(mapName == null ? '' : mapName).trim();
+      if (!name) return name;
+      name = name.replace(/\\/g, '/');
+      const slash = name.lastIndexOf('/');
+      if (slash >= 0) name = name.slice(slash + 1);
+      name = name.replace(/\.bsp$/i, '');
+      if (!name) return name;
+      name = name.toLowerCase();
+      const advanced = /^(testchmb_a_\d+)_advanced$/.exec(name);
+      if (advanced) name = advanced[1] + '_advanced';
+      return name;
+    }
+
+    function setMapStatus(text, isError) {
+      if (!mapStatus) return;
+      if (!text) {
+        mapStatus.hidden = true;
+        mapStatus.classList.remove('error');
+        mapStatus.textContent = '';
+        return;
+      }
+      mapStatus.textContent = text;
+      mapStatus.hidden = false;
+      mapStatus.classList.toggle('error', !!isError);
+    }
+
     let downloadMapHandler = null;
     Object.defineProperty(Module, 'downloadMap', {
       configurable: true,
@@ -1970,6 +2188,11 @@ if (typeof window === 'undefined') {
       get: function() { return downloadMapHandler; },
       set: function(origFn) {
         downloadMapHandler = function(lock, mapName) {
+          const resolvedMap = normalizeMapName(mapName) || 'unknown';
+          const loadState = { requested: String(mapName == null ? '' : mapName), map: resolvedMap, status: 'loading', startedAt: Date.now() };
+          window.portalLastMapLoad = loadState;
+          console.info('[portal] Map requested:', mapName, '->', resolvedMap);
+          setMapStatus('LOADING CHAMBER ' + resolvedMap + '…', false);
           function release() {
             try {
               Atomics.store(HEAP32, lock, 0);
@@ -1978,15 +2201,36 @@ if (typeof window === 'undefined') {
               console.warn('[portal] downloadMap lock release failed', e);
             }
           }
-          if (window.dataLoader) {
-            window.dataLoader.loadMapWithDeps(mapName).then(release, function(err) {
+          function mapDone(err) {
+            if (err) {
+              console.error('[portal] Map load failed:', resolvedMap, err);
+              loadState.status = 'error';
+              loadState.error = String(err && err.message ? err.message : err);
+              loadState.finishedAt = Date.now();
+              setMapStatus('MAP LOAD FAILED: ' + resolvedMap + ' — ' + (err && err.message ? err.message : err), true);
+              try { showCrash(err, 'MAP LOAD FAILED'); } catch (e) {}
               try { Module.printErr('DownloadMap error: ' + (err && err.message ? err.message : err)); } catch (e) {}
-              release();
-            });
-          } else if (typeof origFn === 'function') {
-            try { origFn(lock, mapName); } catch (e) { release(); }
-          } else {
+            } else {
+              loadState.status = 'loaded';
+              loadState.finishedAt = Date.now();
+              setMapStatus('', false);
+            }
             release();
+          }
+          if (window.dataLoader) {
+            window.dataLoader.loadMapWithDeps(resolvedMap).then(function() {
+              mapDone(null);
+            }, mapDone);
+          } else if (typeof origFn === 'function') {
+            try {
+              setMapStatus('', false);
+              origFn(lock, resolvedMap);
+            } catch (e) {
+              mapDone(e);
+              return;
+            }
+          } else {
+            mapDone(new Error('Map loader is not available'));
           }
         };
       }
@@ -2019,6 +2263,11 @@ if (typeof window === 'undefined') {
         canvasElement.heightNative = perf.height;
         canvasElement.width = perf.width;
         canvasElement.height = perf.height;
+        g_appliedRenderWidth = perf.width;
+        g_appliedRenderHeight = perf.height;
+        g_appliedViewportWidth = perf.windowWidth;
+        g_appliedViewportHeight = perf.windowHeight;
+        g_pendingResize = null;
         enforceCanvasCss();
 
         updateUI('BOOTING ENGINE', 'Preparing WebAssembly runtime…');
@@ -2032,7 +2281,9 @@ if (typeof window === 'undefined') {
         const compiledModule = await WebAssembly.compile(wasmBytes);
         Module.wasmBinary = wasmBytes;
         Module.instantiateWasm = function(imports, successCallback) {
+          g_capturedWasmEnv = (imports && imports.env) || null;
           WebAssembly.instantiate(compiledModule, imports).then(function(instance) {
+            g_capturedWasmExports = (instance && instance.exports) || null;
             successCallback(instance, compiledModule);
           }).catch(function(err) {
             showCrash('WASM instantiation failed: ' + err, 'ENGINE START FAILED');
@@ -2082,8 +2333,11 @@ if (typeof window === 'undefined') {
 
     btnStart.addEventListener('click', startApp);
     updateEnvironmentNote();
+    applyViewportLayout(false);
     setInterval(updateEnvironmentNote, 2000);
-    setInterval(enforceCanvasCss, 2000);
+    setInterval(function() {
+      applyViewportLayout(false);
+    }, 1200);
     updateUI('READY', 'Awaiting launch');
   ]]></script>
 </svg>

@@ -1,815 +1,1964 @@
 <!DOCTYPE html>
-<html lang="en-us">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, minimum-scale=1, maximum-scale=1, user-scalable=no">
-    <title>PORTAL // APERTURE LABORATORIES</title>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, minimum-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#070b0e">
+  <meta name="description" content="Portal: Webport Edition — an unofficial fan-made browser port of Valve's Portal.">
+  <title>PORTAL // Webport Edition</title>
+  <link rel="icon" type="image/svg+xml" href="assets/portal_webport.svg">
+  <script src="coi-serviceworker.js"></script>
+  <style>
+    :root {
+      --bg: #070b0e;
+      --panel: #0d1419;
+      --panel-2: #101a20;
+      --line: rgba(232, 240, 236, 0.14);
+      --line-strong: rgba(232, 240, 236, 0.28);
+      --ink: #f1efe8;
+      --muted: #93a19e;
+      --blue: #36c9ff;
+      --blue-deep: #0776ad;
+      --orange: #ff9426;
+      --orange-deep: #b94c0d;
+      --danger: #ff6666;
+      --ok: #67e8a5;
+      --mono: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", "Courier New", monospace;
+    }
 
-    <script src="coi-serviceworker.js"></script>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
 
-    <style>
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-        user-select: none;
-        -webkit-user-select: none;
-      }
+    [hidden] {
+      display: none !important;
+    }
 
-      @font-face {
-        font-family: 'ApertureMono';
-        src: local('Consolas'), local('Lucida Console'), local('Courier New'), monospace;
-      }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--mono);
+      -webkit-font-smoothing: antialiased;
+    }
 
-      html, body {
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background-color: #0d0f12;
-        color: #dbe2ea;
-        font-family: 'ApertureMono', -apple-system, monospace;
-      }
+    button {
+      font: inherit;
+      color: inherit;
+    }
 
-      #canvas {
-        width: 100vw;
-        height: 100vh;
-        display: block;
-        position: absolute;
-        top: 0;
-        left: 0;
-        outline: none;
-        background: #000;
-      }
+    button:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 3px;
+    }
 
+    #canvas {
+      position: absolute;
+      inset: 0;
+      width: 100vw !important;
+      height: 100vh !important;
+      display: block;
+      outline: none;
+      background: #000;
+      touch-action: none;
+    }
+
+    #launcher-ui {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(16px, 3vw, 40px);
+      overflow-y: auto;
+      background:
+        radial-gradient(1000px 560px at 72% 28%, rgba(27, 74, 96, 0.42), transparent 65%),
+        radial-gradient(820px 500px at 14% 88%, rgba(113, 50, 12, 0.34), transparent 70%),
+        linear-gradient(160deg, #0b1218 0%, #070b0e 55%, #050709 100%);
+      opacity: 1;
+      transition: opacity 0.4s ease;
+    }
+
+    #launcher-ui::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(circle at 50% 45%, black 20%, transparent 78%);
+      -webkit-mask-image: radial-gradient(circle at 50% 45%, black 20%, transparent 78%);
+    }
+
+    #launcher-ui::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(to bottom, transparent 0, transparent 3px, rgba(0, 0, 0, 0.16) 3px, rgba(0, 0, 0, 0.16) 4px);
+      opacity: 0.55;
+    }
+
+    #launcher-ui.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .frame {
+      position: relative;
+      z-index: 1;
+      width: min(1080px, 100%);
+      margin: auto;
+      background: linear-gradient(180deg, rgba(14, 22, 28, 0.96), rgba(8, 13, 17, 0.97));
+      border: 1px solid var(--line);
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      padding: clamp(18px, 3.2vw, 42px);
+    }
+
+    .frame::before,
+    .frame::after {
+      content: "";
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border: 2px solid var(--orange);
+      pointer-events: none;
+    }
+
+    .frame::before {
+      top: -1px;
+      left: -1px;
+      border-right: 0;
+      border-bottom: 0;
+    }
+
+    .frame::after {
+      right: -1px;
+      bottom: -1px;
+      border-left: 0;
+      border-top: 0;
+      border-color: var(--blue);
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.7rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    .lab {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .lab i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--blue);
+      box-shadow: 0 0 12px var(--blue);
+    }
+
+    .build {
+      color: var(--orange);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.8fr);
+      gap: clamp(20px, 4vw, 56px);
+      align-items: center;
+      padding: clamp(24px, 4.2vw, 54px) 0 clamp(22px, 3.5vw, 42px);
+    }
+
+    .eyebrow {
+      color: var(--orange);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+
+    .logo {
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+      flex-wrap: wrap;
+      line-height: 0.86;
+      margin-bottom: 18px;
+    }
+
+    .logo > span {
+      font-size: clamp(3.4rem, 9vw, 7rem);
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      color: var(--ink);
+      text-shadow: 0 0 34px rgba(255, 255, 255, 0.14);
+    }
+
+    .logo > em {
+      font-style: normal;
+      font-size: clamp(0.82rem, 1.6vw, 1.05rem);
+      font-weight: 800;
+      letter-spacing: 0.26em;
+      color: #071015;
+      background: linear-gradient(90deg, var(--blue), #8ee6ff);
+      padding: 7px 10px;
+      margin-bottom: clamp(8px, 1.5vw, 17px);
+      box-shadow: 0 0 24px rgba(54, 201, 255, 0.25);
+    }
+
+    .tagline {
+      font-size: clamp(1rem, 2vw, 1.24rem);
+      color: var(--ink);
+      letter-spacing: 0.04em;
+      margin-bottom: 10px;
+    }
+
+    .lede {
+      max-width: 54ch;
+      color: var(--muted);
+      font-size: 0.84rem;
+      line-height: 1.75;
+      margin-bottom: 24px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-height: 48px;
+      padding: 13px 20px;
+      border: 1px solid transparent;
+      background: transparent;
+      font-size: 0.76rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .btn-primary {
+      flex: 1 1 280px;
+      max-width: 420px;
+      justify-content: space-between;
+      color: #041116;
+      background: linear-gradient(100deg, #ffad42, var(--orange) 45%, #ffc76b);
+      border-color: rgba(255, 208, 150, 0.5);
+      box-shadow: 0 12px 34px rgba(255, 148, 38, 0.22);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      box-shadow: 0 14px 42px rgba(255, 148, 38, 0.38);
+      background: linear-gradient(100deg, #ffbd62, #ff9f35 50%, #ffd184);
+    }
+
+    .btn-primary b {
+      font-size: 1.2rem;
+      line-height: 1;
+    }
+
+    .btn-ghost {
+      color: var(--ink);
+      border-color: var(--line-strong);
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      border-color: var(--blue);
+      color: #dff7ff;
+      background: rgba(54, 201, 255, 0.08);
+    }
+
+    .btn-danger {
+      color: #ffdada;
+      border-color: rgba(255, 102, 102, 0.45);
+      background: rgba(255, 102, 102, 0.08);
+      min-height: 40px;
+      padding: 9px 14px;
+      font-size: 0.68rem;
+      white-space: nowrap;
+    }
+
+    .btn-danger:hover {
+      border-color: var(--danger);
+      background: rgba(255, 102, 102, 0.16);
+    }
+
+    .note {
+      margin-top: 16px;
+      max-width: 60ch;
+      min-height: 1.4em;
+      color: var(--muted);
+      font-size: 0.7rem;
+      line-height: 1.65;
+    }
+
+    .note.ok {
+      color: var(--ok);
+    }
+
+    .note.warn {
+      color: #ffc271;
+    }
+
+    .progress-box {
+      margin-top: 22px;
+      padding: 16px;
+      background: rgba(4, 8, 11, 0.72);
+      border: 1px solid var(--line);
+    }
+
+    .meter-labels,
+    .meter-sub {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+    }
+
+    .meter-labels {
+      margin-bottom: 10px;
+      font-size: 0.71rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--ink);
+    }
+
+    .meter-labels #txt-pct {
+      color: var(--blue);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .meter-rail {
+      height: 9px;
+      background: #040708;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--blue-deep), var(--blue) 45%, #ffc46b 100%);
+      box-shadow: 0 0 16px rgba(54, 201, 255, 0.5);
+      transition: width 0.12s linear;
+    }
+
+    .meter-sub {
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: 0.66rem;
+      line-height: 1.5;
+    }
+
+    .meter-sub span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .meter-sub span:last-child {
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-credit {
+      margin-top: 12px;
+      padding-top: 11px;
+      border-top: 1px dashed var(--line);
+      color: #7f8d8a;
+      font-size: 0.58rem;
+      line-height: 1.65;
+      letter-spacing: 0.02em;
+    }
+
+    .hero-art {
+      position: relative;
+      min-height: 300px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      isolation: isolate;
+    }
+
+    .hero-art::before {
+      content: "";
+      position: absolute;
+      width: 72%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 1px dashed rgba(255, 255, 255, 0.13);
+      animation: spin 50s linear infinite;
+    }
+
+    .hero-art::after {
+      content: "";
+      position: absolute;
+      width: 46%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .portal-ring {
+      position: absolute;
+      width: clamp(92px, 14vw, 132px);
+      height: clamp(168px, 25vw, 238px);
+      border-radius: 50%;
+      border: clamp(9px, 1.4vw, 13px) solid;
+      filter: saturate(1.2);
+    }
+
+    .portal-ring span {
+      position: absolute;
+      inset: 8%;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.7);
+    }
+
+    .portal-ring.blue {
+      left: 18%;
+      border-color: #7be2ff;
+      background: radial-gradient(ellipse at 50% 45%, rgba(112, 218, 255, 0.26), rgba(4, 34, 52, 0.15) 42%, transparent 70%);
+      box-shadow: 0 0 34px rgba(54, 201, 255, 0.65), inset 0 0 28px rgba(54, 201, 255, 0.45), 0 0 100px rgba(54, 201, 255, 0.22);
+      transform: rotate(-9deg);
+    }
+
+    .portal-ring.orange {
+      right: 18%;
+      border-color: #ffb04a;
+      background: radial-gradient(ellipse at 50% 45%, rgba(255, 176, 74, 0.25), rgba(58, 22, 3, 0.4) 45%, transparent 70%);
+      box-shadow: 0 0 34px rgba(255, 148, 38, 0.65), inset 0 0 28px rgba(255, 148, 38, 0.45), 0 0 100px rgba(255, 148, 38, 0.22);
+      transform: rotate(9deg);
+    }
+
+    .grid-label {
+      position: absolute;
+      bottom: 4px;
+      right: 0;
+      color: rgba(232, 240, 236, 0.45);
+      font-size: 0.61rem;
+      letter-spacing: 0.2em;
+      writing-mode: vertical-rl;
+    }
+
+    .credits-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 1px;
+      background: var(--line);
+      border: 1px solid var(--line);
+    }
+
+    .credits-row > div {
+      background: rgba(9, 15, 19, 0.94);
+      padding: 12px 14px;
+      min-width: 0;
+    }
+
+    .credits-row span {
+      display: block;
+      color: var(--muted);
+      font-size: 0.58rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+
+    .credits-row strong {
+      display: block;
+      color: var(--ink);
+      font-size: 0.67rem;
+      font-weight: 600;
+      line-height: 1.45;
+      letter-spacing: 0.02em;
+      overflow-wrap: anywhere;
+    }
+
+    .legal {
+      margin-top: 14px;
+      color: #707e7b;
+      font-size: 0.62rem;
+      line-height: 1.7;
+      letter-spacing: 0.02em;
+    }
+
+    .ingame-credits {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 45;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      max-width: min(820px, calc(100vw - 28px));
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(7, 11, 14, 0.82);
+      color: rgba(241, 239, 232, 0.86);
+      padding: 7px 8px 7px 12px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .ingame-credits span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 0.57rem;
+      line-height: 1.4;
+      letter-spacing: 0.08em;
+      color: rgba(241, 239, 232, 0.72);
+    }
+
+    .ingame-credits button {
+      flex: 0 0 auto;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(241, 239, 232, 0.92);
+      padding: 5px 9px;
+      font-size: 0.56rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+
+    .ingame-credits button:hover {
+      border-color: var(--orange);
+      color: #fff;
+      background: rgba(255, 148, 38, 0.12);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(2, 5, 7, 0.82);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      overflow-y: auto;
+    }
+
+    .modal-card {
+      width: min(720px, 100%);
+      max-height: min(88vh, 820px);
+      overflow-y: auto;
+      background: linear-gradient(180deg, #10191f, #0a1014);
+      border: 1px solid var(--line-strong);
+      border-top: 3px solid var(--orange);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82);
+      padding: clamp(18px, 3vw, 30px);
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 18px;
+    }
+
+    .modal-head .eyebrow {
+      margin-bottom: 8px;
+    }
+
+    .modal-head h2 {
+      font-size: clamp(1.7rem, 4vw, 2.5rem);
+      letter-spacing: 0.06em;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      flex: 0 0 auto;
+      border: 1px solid var(--line-strong);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink);
+      font-size: 1.4rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--orange);
+      color: #fff;
+    }
+
+    .callout {
+      color: var(--ink);
+      font-size: 0.78rem;
+      line-height: 1.75;
+      padding: 12px 14px;
+      border-left: 3px solid var(--blue);
+      background: rgba(54, 201, 255, 0.07);
+      margin-bottom: 20px;
+    }
+
+    .credit-list {
+      display: grid;
+      gap: 0;
+      border-top: 1px solid var(--line);
+      margin-bottom: 18px;
+    }
+
+    .credit-list > div {
+      display: grid;
+      grid-template-columns: 150px minmax(0, 1fr);
+      gap: 14px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .credit-list dt {
+      color: var(--orange);
+      font-size: 0.62rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      line-height: 1.6;
+    }
+
+    .credit-list dd {
+      color: #d8e1de;
+      font-size: 0.75rem;
+      line-height: 1.65;
+      overflow-wrap: anywhere;
+    }
+
+    .disclaimer {
+      color: var(--muted);
+      font-size: 0.68rem;
+      line-height: 1.75;
+      margin-bottom: 22px;
+    }
+
+    .save-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .save-box h3 {
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+      color: var(--ink);
+    }
+
+    .save-box p {
+      color: var(--muted);
+      font-size: 0.66rem;
+      line-height: 1.55;
+    }
+
+    #crash-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(5, 2, 2, 0.94);
+    }
+
+    #crash-overlay.active {
+      display: flex;
+    }
+
+    .crash-card {
+      width: min(700px, 100%);
+      max-height: 88vh;
+      overflow-y: auto;
+      background: #100c0c;
+      border: 1px solid rgba(255, 102, 102, 0.65);
+      border-top: 3px solid var(--danger);
+      padding: clamp(18px, 3vw, 28px);
+      box-shadow: 0 0 60px rgba(255, 60, 60, 0.12);
+    }
+
+    .crash-title {
+      color: var(--danger);
+      font-size: 0.8rem;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    .crash-pre {
+      background: #070506;
+      color: #ffc0c0;
+      border: 1px solid rgba(255, 102, 102, 0.25);
+      padding: 14px;
+      max-height: 300px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 0.72rem;
+      line-height: 1.6;
+      margin-bottom: 18px;
+    }
+
+    .crash-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .crash-actions .btn {
+      flex: 1 1 180px;
+    }
+
+    @media (max-width: 760px) {
       #launcher-ui {
-        position: fixed;
-        inset: 0;
-        z-index: 50;
-        background: radial-gradient(circle at 50% 45%, #18202c 0%, #0c1017 70%, #05070a 100%);
-        display: flex;
+        align-items: flex-start;
+        padding: 12px;
+      }
+
+      .frame {
+        padding: 18px 16px;
+      }
+
+      .hero {
+        grid-template-columns: 1fr;
+        padding-top: 22px;
+      }
+
+      .hero-art {
+        order: -1;
+        min-height: 170px;
+      }
+
+      .portal-ring {
+        height: clamp(112px, 34vw, 150px);
+        width: clamp(62px, 19vw, 84px);
+        border-width: 8px;
+      }
+
+      .portal-ring.blue { left: 24%; }
+      .portal-ring.orange { right: 24%; }
+      .grid-label { display: none; }
+
+      .btn-primary {
+        flex-basis: 100%;
+        max-width: none;
+      }
+
+      .credit-list > div {
+        grid-template-columns: 1fr;
+        gap: 4px;
+      }
+
+      .save-box {
+        align-items: flex-start;
         flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: 2rem;
-        transition: opacity 0.35s ease-out;
       }
 
-      #launcher-ui::before {
-        content: " ";
-        display: block;
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
-        background-size: 100% 4px;
-        z-index: 51;
-        pointer-events: none;
-        opacity: 0.6;
+      .ingame-credits {
+        right: 8px;
+        bottom: 8px;
       }
+    }
 
-      #launcher-ui.hidden {
-        opacity: 0;
-        pointer-events: none;
-      }
+    @media (prefers-reduced-motion: reduce) {
+      .hero-art::before { animation: none; }
+      * { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="-1"></canvas>
 
-      .terminal-frame {
-        position: relative;
-        z-index: 52;
-        background: rgba(13, 17, 23, 0.94);
-        border: 1px solid #30363d;
-        border-top: 3px solid #00b4d8;
-        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(0, 180, 216, 0.1);
-        width: 100%;
-        max-width: 580px;
-        padding: 2.2rem;
-      }
+  <div id="launcher-ui">
+    <main class="frame">
+      <header class="topbar">
+        <span class="lab"><i></i> Aperture Laboratories</span>
+        <span class="build">Test Initiative // Browser Build</span>
+      </header>
 
-      .header-meta {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        border-bottom: 1px dashed #21262d;
-        padding-bottom: 0.8rem;
-        margin-bottom: 1.5rem;
-        font-size: 0.72rem;
-        letter-spacing: 0.15em;
-        color: #7d8590;
-      }
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">An unofficial fan-made webport</p>
+          <h1 class="logo"><span>PORTAL</span><em>WEB</em></h1>
+          <p class="tagline">Think with portals. In a tab.</p>
+          <p class="lede">The 2007 classic, running in your browser on a WebAssembly build of Source. Browser saves, audio, memory handling and a proper launcher have been rebuilt for this edition.</p>
 
-      .header-meta .tag-id {
-        color: #00b4d8;
-        font-weight: 700;
-      }
+          <div class="actions">
+            <button id="btn-start" class="btn btn-primary" type="button"><span>ENTER TESTING TRACK</span><b aria-hidden="true">→</b></button>
+            <button id="btn-credits" class="btn btn-ghost" type="button">CREDITS</button>
+          </div>
 
-      .brand-row {
-        display: flex;
-        align-items: baseline;
-        gap: 14px;
-        margin-bottom: 0.4rem;
-      }
+          <p id="isolation-note" class="note">Checking secure browser context…</p>
 
-      .brand-title {
-        font-size: 2.1rem;
-        font-weight: 900;
-        letter-spacing: 0.18em;
-        color: #f0f6fc;
-        text-transform: uppercase;
-        text-shadow: 0 0 16px rgba(0, 180, 216, 0.4);
-      }
-
-      .brand-sub {
-        font-size: 0.75rem;
-        color: #ff9e00;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        font-weight: 700;
-      }
-
-      .log-console {
-        background: #06090e;
-        border: 1px solid #161b22;
-        padding: 0.9rem 1.1rem;
-        margin: 1.4rem 0;
-        font-size: 0.78rem;
-        line-height: 1.6;
-        color: #8b949e;
-      }
-
-      .log-console .log-entry {
-        display: block;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .log-console .log-entry span {
-        color: #00b4d8;
-      }
-
-      .btn-terminal {
-        width: 100%;
-        background: #00b4d8;
-        color: #040d12;
-        border: 1px solid #00b4d8;
-        padding: 1rem;
-        font-family: inherit;
-        font-size: 0.88rem;
-        font-weight: 800;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        cursor: pointer;
-        transition: all 0.15s ease-out;
-      }
-
-      .btn-terminal:hover:not(:disabled) {
-        background: #38bdf8;
-        border-color: #38bdf8;
-        box-shadow: 0 0 20px rgba(56, 189, 248, 0.4);
-      }
-
-      .btn-terminal:disabled {
-        background: #161b22;
-        border-color: #21262d;
-        color: #484f58;
-        cursor: not-allowed;
-      }
-
-      #progress-box {
-        display: none;
-        margin-top: 1.4rem;
-      }
-
-      .meter-labels {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.74rem;
-        color: #8b949e;
-        margin-bottom: 0.4rem;
-        letter-spacing: 0.08em;
-      }
-
-      .meter-labels #txt-pct {
-        color: #00b4d8;
-        font-weight: bold;
-      }
-
-      .meter-rail {
-        width: 100%;
-        height: 8px;
-        background: #06090e;
-        border: 1px solid #21262d;
-        overflow: hidden;
-      }
-
-      .meter-fill {
-        width: 0%;
-        height: 100%;
-        background: linear-gradient(90deg, #0077b6, #00b4d8);
-        box-shadow: 0 0 10px rgba(0, 180, 216, 0.5);
-        transition: width 0.08s linear;
-      }
-
-      .meter-sub {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.68rem;
-        color: #484f58;
-        margin-top: 0.45rem;
-      }
-
-      #crash-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 100;
-        background: rgba(4, 7, 10, 0.95);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 2rem;
-      }
-
-      #crash-overlay.active {
-        display: flex !important;
-      }
-
-      .crash-card {
-        background: #0d1117;
-        border: 1px solid #f85149;
-        max-width: 680px;
-        width: 100%;
-        padding: 1.8rem;
-        box-shadow: 0 0 40px rgba(248, 81, 73, 0.2);
-      }
-
-      .crash-title {
-        color: #f85149;
-        font-size: 0.88rem;
-        font-weight: bold;
-        letter-spacing: 0.15em;
-        text-transform: uppercase;
-        margin-bottom: 0.8rem;
-      }
-
-      .crash-pre {
-        background: #06090e;
-        color: #ff7b72;
-        font-size: 0.75rem;
-        padding: 1rem;
-        max-height: 260px;
-        overflow-y: auto;
-        white-space: pre-wrap;
-        border: 1px solid #21262d;
-        margin-bottom: 1.2rem;
-      }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
-
-    <div id="launcher-ui">
-      <div class="terminal-frame">
-        <div class="header-meta">
-          <span>APERTURE LABORATORIES ENRICHMENT CORE</span>
-          <span class="tag-id">STATION-04 // RELEASE</span>
+          <section id="progress-box" class="progress-box" aria-live="polite" hidden>
+            <div class="meter-labels">
+              <span id="txt-status">PREPARING</span>
+              <span id="txt-pct">0%</span>
+            </div>
+            <div class="meter-rail">
+              <div id="bar-fill" class="meter-fill"></div>
+            </div>
+            <div class="meter-sub">
+              <span id="txt-file">Awaiting launch</span>
+              <span id="txt-bytes">0.0 MB / 984.3 MB</span>
+            </div>
+            <p class="progress-credit">Browser edition by Anklebiter · Source WASM: weliveinhell / nillerusr · Portal port: woahhcrackers / AlexBoops / sussyahhblud · HL2 web lineage: slqnt · Original game © Valve</p>
+          </section>
         </div>
 
-        <div class="brand-row">
-          <div class="brand-title">PORTAL</div>
-          <div class="brand-sub">WASM-SRC-1.0</div>
-        </div>
-
-        <div class="log-console">
-          <div class="log-entry">> <span>SYS_INIT</span>: 46 CHUNK AUDIO STREAM ENFORCED</div>
-          <div class="log-entry">> <span>AUDIO_VFS</span>: DYNAMIC EXTRACTION READY</div>
-          <div class="log-entry">> <span>TARGET</span>: CHAMBER TESTCHMB_A_00.BSP</div>
-        </div>
-
-        <button id="btn-start" class="btn-terminal" onclick="startApp()">INITIALIZE SYSTEM</button>
-
-        <div id="progress-box">
-          <div class="meter-labels">
-            <span id="txt-status">STREAMING ASSETS</span>
-            <span id="txt-pct">0%</span>
-          </div>
-          <div class="meter-rail">
-            <div id="bar-fill" class="meter-fill"></div>
-          </div>
-          <div class="meter-sub">
-            <span id="txt-file">Verifying pack hashes...</span>
-            <span id="txt-bytes">0 MB / 380 MB</span>
-          </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="portal-ring blue"><span></span></div>
+          <div class="portal-ring orange"><span></span></div>
+          <div class="grid-label">TEST SUBJECT: YOU</div>
         </div>
       </div>
-    </div>
 
-    <div id="crash-overlay">
-      <div class="crash-card">
-        <div class="crash-title">RUNTIME INTERCEPT HALT</div>
-        <pre id="crash-log" class="crash-pre"></pre>
-        <button class="btn-terminal" onclick="location.reload()">RE-INITIALIZE ENGINE</button>
+      <section class="credits-row" aria-label="Project credits">
+        <div>
+          <span>Original game</span>
+          <strong>Valve Corporation</strong>
+        </div>
+        <div>
+          <span>Source WASM engine</span>
+          <strong>weliveinhell · nillerusr</strong>
+        </div>
+        <div>
+          <span>Portal browser port</span>
+          <strong>woahhcrackers · AlexBoops · sussyahhblud</strong>
+        </div>
+        <div>
+          <span>Half-Life 2 web lineage</span>
+          <strong>slqnt</strong>
+        </div>
+        <div>
+          <span>Browser edition</span>
+          <strong>Anklebiter</strong>
+        </div>
+      </section>
+
+      <p class="legal">Unofficial fan project. Portal and all related assets, characters, music and trademarks are the property of Valve Corporation. This project is not affiliated with or endorsed by Valve.</p>
+    </main>
+  </div>
+
+  <div id="ingame-credits" class="ingame-credits" hidden>
+    <span>Portal Webport by Anklebiter · Original game © Valve · Source WASM: weliveinhell / nillerusr · Portal port: woahhcrackers / AlexBoops / sussyahhblud</span>
+    <button id="ingame-credits-open" type="button">Credits &amp; Info</button>
+  </div>
+
+  <div id="credits-modal" class="modal-backdrop" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="credits-title">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">Portal // Webport Edition</p>
+          <h2 id="credits-title">Credits</h2>
+        </div>
+        <button id="btn-close-credits" class="icon-btn" type="button" aria-label="Close credits">×</button>
+      </header>
+
+      <div class="modal-content">
+        <p class="callout">An unofficial, non-commercial fan-made browser port of Portal. Built on the open-source Source engine WebAssembly work of the community, with a fresh launcher, credits system, save/audio fixes and browser polish.</p>
+
+        <dl class="credit-list">
+          <div>
+            <dt>Original game</dt>
+            <dd>Portal (2007) — Valve Corporation. All game assets, writing, music, voice work, characters and trademarks belong to Valve.</dd>
+          </div>
+          <div>
+            <dt>Source WASM engine</dt>
+            <dd>weliveinhell’s Source engine WebAssembly port, built on nillerusr’s Source engine work and the upstream Source engine contributors.</dd>
+          </div>
+          <div>
+            <dt>Portal browser port</dt>
+            <dd>crackers / woahhcrackers for the earlier Portal browser build; AlexBoops for the portal-1-port repository; sussyahhblud for portalweb source and build pipeline. Additional thanks to all contributors and mirrors.</dd>
+          </div>
+          <div>
+            <dt>Half-Life 2 web lineage</dt>
+            <dd>slqnt and contributors, whose Half-Life 2 browser port work helped make the Portal conversion possible.</dd>
+          </div>
+          <div>
+            <dt>Browser edition</dt>
+            <dd>Anklebiter — launcher and visual polish, credits on loading and menu screens, browser save persistence, audio and memory fixes, asset manifest and UI.</dd>
+          </div>
+          <div>
+            <dt>Open source</dt>
+            <dd>Emscripten, SDL2, OpenAL, and the Source engine and community projects that made this build possible. Their licenses remain in effect.</dd>
+          </div>
+        </dl>
+
+        <p class="disclaimer">This is a fan project and is not affiliated with, sponsored by or endorsed by Valve Corporation. If you own Portal on Steam, please support the official release. No commercial use is intended.</p>
+
+        <div class="save-box">
+          <div>
+            <h3>Browser saves</h3>
+            <p id="save-status">Checking browser storage…</p>
+          </div>
+          <button id="btn-clear-saves" class="btn btn-danger" type="button">CLEAR SAVES</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="crash-overlay">
+    <div class="crash-card">
+      <div id="crash-title" class="crash-title">Runtime Interrupt</div>
+      <pre id="crash-log" class="crash-pre"></pre>
+      <div class="crash-actions">
+        <button id="btn-crash-reload" class="btn btn-primary" type="button"><span>RELOAD ENGINE</span><b aria-hidden="true">↻</b></button>
+        <button id="btn-crash-dismiss" class="btn btn-ghost" type="button">DISMISS</button>
       </div>
     </div>
+  </div>
 
-    <script type="text/javascript">
-      // Clamping mouse delta spikes
-      (function() {
-        const origAddEventListener = EventTarget.prototype.addEventListener;
-        EventTarget.prototype.addEventListener = function(type, listener, options) {
-          if (type === 'mousemove' && typeof listener === 'function') {
-            const wrappedListener = function(event) {
-              if (document.pointerLockElement) {
+  <script type="text/javascript">
+    (function() {
+      const origAddEventListener = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function(type, listener, options) {
+        if (type === 'mousemove' && typeof listener === 'function') {
+          const wrappedListener = function(event) {
+            if (document.pointerLockElement) {
+              try {
                 if (Math.abs(event.movementX) > 200 || Math.abs(event.movementY) > 200) {
-                  Object.defineProperty(event, 'movementX', { value: 0 });
-                  Object.defineProperty(event, 'movementY', { value: 0 });
+                  Object.defineProperty(event, 'movementX', { value: 0, configurable: true });
+                  Object.defineProperty(event, 'movementY', { value: 0, configurable: true });
                 }
-              }
-              return listener.apply(this, arguments);
-            };
-            return origAddEventListener.call(this, type, wrappedListener, options);
-          }
-          return origAddEventListener.call(this, type, listener, options);
-        };
-      })();
-
-      // Catch rate-limited pointerlock failures cleanly
-      (function() {
-        const origLock = Element.prototype.requestPointerLock;
-        let lastAttempt = 0;
-        Element.prototype.requestPointerLock = function() {
-          const now = performance.now();
-          if (document.pointerLockElement === this || (now - lastAttempt < 1000)) {
-            return Promise.resolve();
-          }
-          lastAttempt = now;
-          try {
-            const res = origLock.apply(this, arguments);
-            return (res && typeof res.catch === 'function') ? res.catch(() => {}) : Promise.resolve();
-          } catch(e) {
-            return Promise.resolve();
-          }
-        };
-      })();
-
-      window.spinnerElement = document.createElement('div');
-      window.statusElement = document.createElement('div');
-      window.progressElement = document.createElement('progress');
-
-      const SPLIT_FILES = {
-        'portal_audio.data': 46,
-        'background1.data': 7,
-        'escape_00.data': 2,
-        'escape_01.data': 2,
-        'escape_02.data': 3,
-        'testchmb_a_00.data': 3,
-        'testchmb_a_03.data': 2,
-        'testchmb_a_07.data': 2,
-        'testchmb_a_10.data': 2,
-        'testchmb_a_13.data': 2,
-        'testchmb_a_14.data': 2,
-        'testchmb_a_14_advanced.data': 2,
-        'testchmb_a_15.data': 5
+              } catch (e) {}
+            }
+            return listener.apply(this, arguments);
+          };
+          return origAddEventListener.call(this, type, wrappedListener, options);
+        }
+        return origAddEventListener.call(this, type, listener, options);
       };
+    })();
 
-      const canvasElement = document.getElementById('canvas');
-      const launcherUi = document.getElementById('launcher-ui');
-      const btnStart = document.getElementById('btn-start');
-      const progressBox = document.getElementById('progress-box');
-      const txtStatus = document.getElementById('txt-status');
-      const txtPct = document.getElementById('txt-pct');
-      const barFill = document.getElementById('bar-fill');
-      const txtFile = document.getElementById('txt-file');
-      const txtBytes = document.getElementById('txt-bytes');
-      const crashOverlay = document.getElementById('crash-overlay');
-      const crashLog = document.getElementById('crash-log');
+    (function() {
+      const origLock = Element.prototype.requestPointerLock;
+      if (!origLock) return;
+      let lastAttempt = 0;
+      Element.prototype.requestPointerLock = function() {
+        const now = performance.now();
+        if (document.pointerLockElement === this || (now - lastAttempt < 1000)) {
+          return Promise.resolve();
+        }
+        lastAttempt = now;
+        try {
+          const res = origLock.apply(this, arguments);
+          return (res && typeof res.then === 'function') ? res.catch(function() {}) : Promise.resolve();
+        } catch (e) {
+          return Promise.resolve();
+        }
+      };
+    })();
 
-      let g_totalExpected = 380 * 1024 * 1024;
-      let g_downloaded = 0;
-      let g_launched = false;
-      let g_engineInitialized = false;
-      let g_audioBufferReady = null;
+    const canvasElement = document.getElementById('canvas');
+    const launcherUi = document.getElementById('launcher-ui');
+    const btnStart = document.getElementById('btn-start');
+    const startLabel = btnStart.querySelector('span');
+    const btnCredits = document.getElementById('btn-credits');
+    const ingameCredits = document.getElementById('ingame-credits');
+    const btnIngameCredits = document.getElementById('ingame-credits-open');
+    const progressBox = document.getElementById('progress-box');
+    const txtStatus = document.getElementById('txt-status');
+    const txtPct = document.getElementById('txt-pct');
+    const barFill = document.getElementById('bar-fill');
+    const txtFile = document.getElementById('txt-file');
+    const txtBytes = document.getElementById('txt-bytes');
+    const isolationNote = document.getElementById('isolation-note');
+    const creditsModal = document.getElementById('credits-modal');
+    const btnCloseCredits = document.getElementById('btn-close-credits');
+    const saveStatus = document.getElementById('save-status');
+    const btnClearSaves = document.getElementById('btn-clear-saves');
+    const crashOverlay = document.getElementById('crash-overlay');
+    const crashTitle = document.getElementById('crash-title');
+    const crashLog = document.getElementById('crash-log');
+    const btnCrashReload = document.getElementById('btn-crash-reload');
+    const btnCrashDismiss = document.getElementById('btn-crash-dismiss');
 
-      function resumeAudioStack() {
+    const SPLIT_FILES = {
+      'portal_audio.data': 46,
+      'background1.data': 7,
+      'escape_00.data': 2,
+      'escape_01.data': 2,
+      'escape_02.data': 3,
+      'testchmb_a_00.data': 3,
+      'testchmb_a_03.data': 2,
+      'testchmb_a_07.data': 2,
+      'testchmb_a_10.data': 2,
+      'testchmb_a_13.data': 2,
+      'testchmb_a_14.data': 2,
+      'testchmb_a_14_advanced.data': 2,
+      'testchmb_a_15.data': 5
+    };
+
+    const PRELOAD_TOTAL_FALLBACK = 1032117603;
+    const SAVE_DB_NAMES = ['/hl2/save', '/portal/cfg'];
+    const originalFetch = window.fetch.bind(window);
+    const spinnerElement = document.createElement('div');
+    const statusElement = document.createElement('div');
+    const progressElement = document.createElement('progress');
+
+    let g_partSizes = Object.create(null);
+    let g_sizesLoaded = false;
+    let g_totalExpected = PRELOAD_TOTAL_FALLBACK;
+    let g_downloaded = 0;
+    let g_seenParts = Object.create(null);
+    let g_launched = false;
+    let g_engineInitialized = false;
+    let g_audioUnlocker = null;
+    let g_webgl2 = null;
+    let g_modalReturnFocus = null;
+    let g_pendingResize = null;
+    const g_chunkAssembly = Object.create(null);
+    const g_keepAssembled = new Set(['background1.data']);
+
+    function queryParam(name) {
+      try {
+        const m = new RegExp('[?&]' + name + '=([^&]*)').exec((window.location && window.location.search) || '');
+        return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function computePerfProfile() {
+      const w = Math.max(320, Number(window.innerWidth) || 1280);
+      const h = Math.max(240, Number(window.innerHeight) || 720);
+      const requested = String(queryParam('quality') || '').toLowerCase();
+      const mem = Number(navigator.deviceMemory) || 0;
+      const cores = Number(navigator.hardwareConcurrency) || 0;
+      const constrained = (mem > 0 && mem <= 4) || (cores > 0 && cores <= 2);
+      let tier = 'balanced';
+      if (requested === 'quality' || requested === 'high' || requested === 'native') tier = 'quality';
+      else if (requested === 'performance' || requested === 'low' || requested === 'maxfps' || requested === 'fps') tier = 'performance';
+      else if (requested === 'balanced' || requested === 'medium') tier = 'balanced';
+      else if (constrained) tier = 'performance';
+
+      const maxW = tier === 'performance' ? 768 : tier === 'balanced' ? 960 : w;
+      const maxH = tier === 'performance' ? 432 : tier === 'balanced' ? 540 : h;
+      let rw = w, rh = h;
+      if (tier !== 'quality') {
+        const scale = Math.min(1, maxW / w, maxH / h);
+        rw = Math.max(320, Math.round((w * scale) / 2) * 2);
+        rh = Math.max(180, Math.round((h * scale) / 2) * 2);
+      }
+
+      let args = [];
+      if (tier === 'performance') {
+        args = [
+          '+mat_antialias', '0',
+          '+mat_forceaniso', '0',
+          '+mat_picmip', '2',
+          '+mat_reducefillrate', '1',
+          '+mat_bumpmap', '0',
+          '+mat_specular', '0',
+          '+r_shadows', '0',
+          '+r_shadowrendertotexture', '0',
+          '+r_rootlod', '2',
+          '+r_lod', '2',
+          '+r_drawdetailprops', '0',
+          '+cl_detaildist', '0',
+          '+cl_detailfade', '0',
+          '+r_decals', '0',
+          '+r_drawflecks', '0',
+          '+r_waterforceexpensive', '0',
+          '+r_waterforcereflectentities', '0',
+          '+r_3dsky', '0'
+        ];
+      } else if (tier === 'balanced') {
+        args = [
+          '+mat_antialias', '0',
+          '+mat_forceaniso', '0',
+          '+mat_picmip', '1',
+          '+r_shadows', '0',
+          '+r_shadowrendertotexture', '0',
+          '+r_rootlod', '1',
+          '+r_lod', '1',
+          '+r_waterforceexpensive', '0',
+          '+r_waterforcereflectentities', '0'
+        ];
+      }
+      return { tier: tier, width: rw, height: rh, windowWidth: w, windowHeight: h, args: args };
+    }
+
+    function enforceCanvasCss() {
+      try {
+        canvasElement.style.setProperty('width', '100vw', 'important');
+        canvasElement.style.setProperty('height', '100vh', 'important');
+      } catch (e) {}
+    }
+
+    function detectWebGL2() {
+      if (g_webgl2 !== null) return g_webgl2;
+      try {
+        const testCanvas = document.createElement('canvas');
+        g_webgl2 = !!testCanvas.getContext('webgl2');
+      } catch (e) {
+        g_webgl2 = false;
+      }
+      return g_webgl2;
+    }
+
+    function updateEnvironmentNote() {
+      if (typeof SharedArrayBuffer === 'undefined') {
+        isolationNote.textContent = 'This browser does not expose SharedArrayBuffer. Use a recent desktop Chromium or Firefox over HTTPS or localhost.';
+        isolationNote.className = 'note warn';
+        return;
+      }
+      if (!window.crossOriginIsolated) {
+        isolationNote.textContent = 'Secure engine isolation is starting — the page will reload automatically once the service worker is active. If this persists, serve with COOP/COEP headers over HTTPS or localhost.';
+        isolationNote.className = 'note warn';
+        return;
+      }
+      if (!detectWebGL2()) {
+        isolationNote.textContent = 'WebGL2 is required to render Portal. Enable hardware acceleration or try another modern desktop browser.';
+        isolationNote.className = 'note warn';
+        return;
+      }
+      isolationNote.textContent = 'Engine context online. Desktop Chromium or Firefox recommended. Audio starts after your first click.';
+      isolationNote.className = 'note ok';
+    }
+
+    function fmtMB(bytes) {
+      return (bytes / (1024 * 1024)).toFixed(1);
+    }
+
+    function updateUI(status, file, bytesAdded, partKey) {
+      if (status) txtStatus.textContent = status;
+      if (file) txtFile.textContent = file;
+      if (bytesAdded && (!partKey || !g_seenParts[partKey])) {
+        if (partKey) g_seenParts[partKey] = true;
+        g_downloaded += bytesAdded;
+      }
+      const total = g_totalExpected || PRELOAD_TOTAL_FALLBACK;
+      const pct = Math.min(100, Math.round((g_downloaded / total) * 100));
+      txtPct.textContent = pct + '%';
+      barFill.style.width = pct + '%';
+      txtBytes.textContent = fmtMB(g_downloaded) + ' MB / ' + fmtMB(total) + ' MB';
+    }
+
+    async function loadPartSizes() {
+      if (g_sizesLoaded) return;
+      try {
+        const res = await originalFetch('chunks/part_sizes.json', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && typeof data === 'object' && !Array.isArray(data)) {
+            g_partSizes = data;
+          }
+        }
+      } catch (e) {
+        console.warn('[portal] part size manifest unavailable; using fallback total', e);
+      }
+      let total = 0;
+      for (const base of ['portal_audio.data', 'background1.data']) {
+        const sizes = g_partSizes[base];
+        if (Array.isArray(sizes)) total += sizes.reduce(function(a, b) { return a + b; }, 0);
+      }
+      g_totalExpected = total || PRELOAD_TOTAL_FALLBACK;
+      g_sizesLoaded = true;
+      updateUI();
+    }
+
+    async function ensureEnvironment() {
+      await loadPartSizes();
+      if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
+        showCrash(
+          'SharedArrayBuffer isolation is required to run the threaded WebAssembly engine.\n\n' +
+          'Open this project over HTTPS or localhost with these headers:\n' +
+          '  Cross-Origin-Opener-Policy: same-origin\n' +
+          '  Cross-Origin-Embedder-Policy: require-corp\n\n' +
+          'If coi-serviceworker.js is present, wait for the automatic reload, then try again.',
+          'ISOLATION REQUIRED'
+        );
+        return false;
+      }
+      if (!detectWebGL2()) {
+        showCrash('This browser could not create a WebGL2 context. Enable hardware acceleration or use a recent desktop Chromium/Firefox build.', 'WEBGL2 REQUIRED');
+        return false;
+      }
+      return true;
+    }
+
+    function showCrash(err, title) {
+      const str = String(err && err.stack ? err.stack : err);
+      if (/pointer lock|GL ERROR|GL_INVALID|failed to load sound|TouchScreen/i.test(str)) {
+        return;
+      }
+      crashTitle.textContent = title || 'RUNTIME INTERRUPT';
+      crashLog.textContent = str;
+      crashOverlay.classList.add('active');
+      canvasElement.style.cursor = 'default';
+    }
+
+    function hideCrash() {
+      crashOverlay.classList.remove('active');
+    }
+
+    window.onerror = function(message, source, line, column, error) {
+      showCrash(error || message);
+    };
+    window.onunhandledrejection = function(event) {
+      showCrash(event.reason);
+    };
+
+    window.addEventListener('resize', function() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      g_pendingResize = [w, h];
+      enforceCanvasCss();
+      if (window.Module && Module._JSRequestResize) {
+        Module._JSRequestResize(w, h);
+        g_pendingResize = null;
+      }
+    });
+
+    function resumeAudioStack(allowCreate) {
+      if (allowCreate) {
+        try {
+          if (!g_audioUnlocker) {
+            const AudioCtor = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtor) g_audioUnlocker = new AudioCtor();
+          }
+          if (g_audioUnlocker && g_audioUnlocker.state === 'suspended') {
+            g_audioUnlocker.resume().catch(function() {});
+          }
+        } catch (e) {}
+      }
+      try {
+        if (window.Module && typeof Module._JSResumeAudio === 'function') {
+          Module._JSResumeAudio();
+        }
+      } catch (e) {}
+      try {
         if (typeof AL !== 'undefined') {
           if (AL.currentCtx && AL.currentCtx.audioCtx && AL.currentCtx.audioCtx.state === 'suspended') {
-            AL.currentCtx.audioCtx.resume().catch(() => {});
+            AL.currentCtx.audioCtx.resume().catch(function() {});
           }
           if (Array.isArray(AL.contexts)) {
-            AL.contexts.forEach(ctx => {
+            AL.contexts.forEach(function(ctx) {
               if (ctx && ctx.audioCtx && ctx.audioCtx.state === 'suspended') {
-                ctx.audioCtx.resume().catch(() => {});
+                ctx.audioCtx.resume().catch(function() {});
               }
             });
           }
         }
+      } catch (e) {}
+      try {
         if (window.Module && Module.SDL2 && Module.SDL2.audioContext && Module.SDL2.audioContext.state === 'suspended') {
-          Module.SDL2.audioContext.resume().catch(() => {});
+          Module.SDL2.audioContext.resume().catch(function() {});
         }
-      }
+      } catch (e) {}
+    }
 
-      window.addEventListener('click', resumeAudioStack);
-      window.addEventListener('keydown', resumeAudioStack);
-      window.addEventListener('pointerdown', resumeAudioStack);
+    ['click', 'keydown', 'pointerdown', 'touchstart'].forEach(function(type) {
+      window.addEventListener(type, function() { resumeAudioStack(true); }, { passive: true });
+    });
 
-      function updateUI(status, file, bytesAdded) {
-        if (status) txtStatus.textContent = status;
-        if (file) txtFile.textContent = file;
-        if (bytesAdded) g_downloaded += bytesAdded;
+    function fetchPart(baseName, partIndex, totalParts) {
+      const pad4 = String(partIndex).padStart(4, '0');
+      const path = 'chunks/' + baseName + '.part' + pad4;
+      const sizes = g_partSizes[baseName];
+      const expected = Array.isArray(sizes) && sizes.length === totalParts ? sizes[partIndex - 1] : null;
+      let attempt = 0;
 
-        const dlMB = (g_downloaded / (1024 * 1024)).toFixed(1);
-        const totMB = (g_totalExpected / (1024 * 1024)).toFixed(1);
-        txtBytes.textContent = `${dlMB} MB / ${totMB} MB`;
-
-        const pct = Math.min(100, Math.round((g_downloaded / g_totalExpected) * 100));
-        txtPct.textContent = `${pct}%`;
-        barFill.style.width = `${pct}%`;
-      }
-
-      function showCrash(err) {
-        // Filter out benign SDL/GL warnings from crashing the UI
-        const str = String(err && err.stack ? err.stack : err);
-        if (/pointer lock|GL ERROR|GL_INVALID|failed to load sound|TouchScreen/i.test(str)) {
-          return;
-        }
-        crashLog.textContent = str;
-        crashOverlay.classList.add('active');
-        canvasElement.style.cursor = 'default';
-      }
-
-      window.onerror = (m, u, l, c, e) => showCrash(e || m);
-      window.onunhandledrejection = (e) => showCrash(e.reason);
-
-      var g_pendingResize = null;
-      window.addEventListener('resize', () => {
-        const w = window.innerWidth, h = window.innerHeight;
-        g_pendingResize = [w, h];
-        if (window.Module && Module._JSRequestResize) {
-          Module._JSRequestResize(w, h);
-          g_pendingResize = null;
-        }
-      });
-
-      async function fetchPart(baseName, partIdx) {
-        const pad4 = String(partIdx).padStart(4, '0');
-        const paths = [
-          `chunks/${baseName}.part${pad4}`,
-          `${baseName}.part${pad4}`
-        ];
-
-        for (const p of paths) {
-          try {
-            const res = await origFetch(p);
-            if (res.ok) {
-              const buf = await res.arrayBuffer();
-              updateUI(undefined, `${baseName} (.part${pad4})`, buf.byteLength);
-              return buf;
-            }
-          } catch(e) {}
-        }
-        throw new Error(`Failed to read chunk: ${baseName}.part${pad4}`);
-      }
-
-      const g_chunkAssembly = {};
-      async function assembleSplit(splitInfo) {
-        const { baseName, totalParts } = splitInfo;
-        if (g_chunkAssembly[baseName]) return g_chunkAssembly[baseName];
-
-        g_chunkAssembly[baseName] = (async () => {
-          const buffers = [];
-          let totalLen = 0;
-          for (let i = 1; i <= totalParts; i++) {
-            updateUI('STREAMING CHUNKS', `${baseName} (${i}/${totalParts})`);
-            const b = await fetchPart(baseName, i);
-            buffers.push(b);
-            totalLen += b.byteLength;
+      function attemptFetch() {
+        attempt++;
+        return originalFetch(path).then(function(res) {
+          if (!res.ok) {
+            const err = new Error('Failed to read chunk ' + path + ' (' + res.status + ')');
+            err.httpStatus = res.status;
+            throw err;
           }
+          return res.arrayBuffer();
+        }).then(function(buf) {
+          if (expected !== null && buf.byteLength !== expected) {
+            throw new Error('Chunk size mismatch for ' + path + ' (got ' + buf.byteLength + ', expected ' + expected + ')');
+          }
+          updateUI(undefined, baseName + ' · part ' + partIndex + '/' + totalParts, buf.byteLength, baseName + ':' + partIndex);
+          return buf;
+        }).catch(function(err) {
+          const status = err && err.httpStatus;
+          const retryable = !(status >= 400 && status < 500 && status !== 408 && status !== 429);
+          if (!retryable || attempt >= 3) throw err;
+          return new Promise(function(resolve) { setTimeout(resolve, 400 * attempt); }).then(attemptFetch);
+        });
+      }
 
+      return attemptFetch();
+    }
+
+    function getSplitTarget(url) {
+      if (!url) return null;
+      for (const baseName of Object.keys(SPLIT_FILES)) {
+        if (url.includes(baseName)) return { baseName: baseName, totalParts: SPLIT_FILES[baseName] };
+      }
+      return null;
+    }
+
+    function assembleSplit(splitInfo) {
+      const baseName = splitInfo.baseName;
+      const totalParts = splitInfo.totalParts;
+      if (g_chunkAssembly[baseName]) return g_chunkAssembly[baseName];
+
+      const promise = (async function() {
+        updateUI('STREAMING CHUNKS', baseName + ' · ' + totalParts + ' parts');
+        const expectedSizes = g_partSizes[baseName];
+        if (Array.isArray(expectedSizes) && expectedSizes.length === totalParts) {
+          const totalLen = expectedSizes.reduce(function(a, b) { return a + b; }, 0);
           const combined = new Uint8Array(totalLen);
           let offset = 0;
-          for (let i = 0; i < buffers.length; i++) {
-            combined.set(new Uint8Array(buffers[i]), offset);
-            offset += buffers[i].byteLength;
-            buffers[i] = null;
+          for (let i = 1; i <= totalParts; i++) {
+            updateUI('STREAMING CHUNKS', baseName + ' · part ' + i + '/' + totalParts);
+            const part = await fetchPart(baseName, i, totalParts);
+            if (part.byteLength !== expectedSizes[i - 1]) {
+              throw new Error('Chunk size mismatch for ' + baseName + '.part' + String(i).padStart(4, '0') + ' (got ' + part.byteLength + ', expected ' + expectedSizes[i - 1] + ')');
+            }
+            combined.set(new Uint8Array(part), offset);
+            offset += part.byteLength;
           }
-          buffers.length = 0;
           return combined.buffer;
-        })();
-
-        return g_chunkAssembly[baseName];
-      }
-
-      function getSplitTarget(url) {
-        if (!url) return null;
-        for (const [baseName, totalParts] of Object.entries(SPLIT_FILES)) {
-          if (url.includes(baseName)) return { baseName, totalParts };
-        }
-        return null;
-      }
-
-      // Unpacks portal_audio.data container directly into Emscripten virtual filesystem
-      function unpackAudioArchive(buffer) {
-        if (!buffer || typeof FS === 'undefined') return;
-        try {
-          const dv = new DataView(buffer);
-          let offset = 0;
-          const decoder = new TextDecoder();
-          let count = 0;
-
-          while (offset < dv.byteLength) {
-            const pathLen = dv.getInt32(offset, true);
-            const dataLen = dv.getInt32(offset + 4, true);
-            const path = decoder.decode(new Uint8Array(dv.buffer, offset + 8, pathLen));
-            const blob = new Uint8Array(dv.buffer, offset + 8 + pathLen, dataLen);
-            offset += 8 + pathLen + dataLen;
-
-            const dir = path.replace(/\/[^\/]+$/, '');
-            try { FS.mkdirTree(dir); } catch(e) {}
-            try { FS.writeFile(path, blob); } catch(e) {}
-            count++;
-          }
-          console.log(`[Audio Pipeline] Successfully extracted ${count} audio files into virtual filesystem.`);
-        } catch(err) {
-          console.warn('[Audio Pipeline] Extraction error:', err);
-        }
-      }
-
-      const origFetch = window.fetch.bind(window);
-      window.fetch = async function(input, init) {
-        const url = (typeof input === 'string') ? input : (input && input.url) ? input.url : '';
-
-        // Catch crash logger post to prevent 404 network errors
-        if (url.includes('save_console_log')) {
-          return new Response('{"ok":true}', { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json' } });
         }
 
-        if (url.includes('portal_audio.data') && g_audioBufferReady) {
-          return new Response(g_audioBufferReady.slice(0), { status: 200, statusText: 'OK' });
+        const buffers = [];
+        let totalLen = 0;
+        for (let i = 1; i <= totalParts; i++) {
+          updateUI('STREAMING CHUNKS', baseName + ' · part ' + i + '/' + totalParts);
+          const part = await fetchPart(baseName, i, totalParts);
+          buffers.push(part);
+          totalLen += part.byteLength;
         }
-
-        const split = getSplitTarget(url);
-        if (split) {
-          try {
-            const assembled = await assembleSplit(split);
-            return new Response(assembled, { status: 200, statusText: 'OK' });
-          } catch(e) {
-            return new Response(new ArrayBuffer(0), { status: 200, statusText: 'OK' });
-          }
+        const combined = new Uint8Array(totalLen);
+        let offset = 0;
+        for (let i = 0; i < buffers.length; i++) {
+          combined.set(new Uint8Array(buffers[i]), offset);
+          offset += buffers[i].byteLength;
+          buffers[i] = null;
         }
+        buffers.length = 0;
+        return combined.buffer;
+      })();
 
-        try {
-          const response = await origFetch(input, init);
-          if (!response.ok && !url.includes('chunks/') && url.endsWith('.data')) {
-            const fallbackPath = 'chunks/' + url.replace(/^.*[\\\/]/, '');
-            return origFetch(fallbackPath, init);
-          }
-          return response;
-        } catch(e) {
-          if (!url.includes('chunks/') && url.endsWith('.data')) {
-            const fallbackPath = 'chunks/' + url.replace(/^.*[\\\/]/, '');
-            return origFetch(fallbackPath, init);
-          }
-          throw e;
-        }
-      };
-
-      const OrigXHR = window.XMLHttpRequest;
-      window.XMLHttpRequest = function() {
-        const xhr = new OrigXHR();
-        let targetUrl = '';
-        let isPost = false;
-
-        const origOpen = xhr.open;
-        xhr.open = function(method, url, ...rest) {
-          targetUrl = url;
-          if (method.toUpperCase() === 'POST') isPost = true;
-          return origOpen.call(this, method, url, ...rest);
-        };
-
-        const origSend = xhr.send;
-        xhr.send = function(body) {
-          if (isPost && targetUrl.includes('save_console_log')) {
-            setTimeout(() => {
-              Object.defineProperty(xhr, 'status', { get: () => 200 });
-              Object.defineProperty(xhr, 'statusText', { get: () => 'OK' });
-              Object.defineProperty(xhr, 'readyState', { get: () => 4 });
-              if (typeof xhr.onload === 'function') xhr.onload(new ProgressEvent('load'));
-            }, 0);
-            return;
-          }
-
-          if (targetUrl.includes('portal_audio.data') && g_audioBufferReady) {
-            setTimeout(() => {
-              const copyBuf = g_audioBufferReady.slice(0);
-              Object.defineProperty(xhr, 'status', { get: () => 200 });
-              Object.defineProperty(xhr, 'statusText', { get: () => 'OK' });
-              Object.defineProperty(xhr, 'readyState', { get: () => 4 });
-              Object.defineProperty(xhr, 'response', { get: () => copyBuf });
-              Object.defineProperty(xhr, 'responseText', { get: () => '' });
-              if (typeof xhr.onload === 'function') xhr.onload(new ProgressEvent('load'));
-            }, 0);
-            return;
-          }
-
-          const split = getSplitTarget(targetUrl);
-          if (split) {
-            assembleSplit(split).then(buffer => {
-              Object.defineProperty(xhr, 'status', { get: () => 200 });
-              Object.defineProperty(xhr, 'statusText', { get: () => 'OK' });
-              Object.defineProperty(xhr, 'readyState', { get: () => 4 });
-              Object.defineProperty(xhr, 'response', { get: () => buffer });
-              Object.defineProperty(xhr, 'responseText', { get: () => '' });
-
-              const evt = new ProgressEvent('load', { loaded: buffer.byteLength, total: buffer.byteLength, lengthComputable: true });
-              if (typeof xhr.onprogress === 'function') xhr.onprogress(evt);
-              if (typeof xhr.onreadystatechange === 'function') xhr.onreadystatechange(new Event('readystatechange'));
-              if (typeof xhr.onload === 'function') xhr.onload(evt);
-              else xhr.dispatchEvent(evt);
-              if (typeof xhr.onloadend === 'function') xhr.onloadend(new ProgressEvent('loadend'));
-            }).catch(e => {
-              if (typeof xhr.onerror === 'function') xhr.onerror(new ProgressEvent('error'));
-              xhr.dispatchEvent(new ProgressEvent('error'));
-            });
-            return;
-          }
-
-          return origSend.call(this, body);
-        };
-        return xhr;
-      };
-
-      function dismissLauncher() {
-        if (g_engineInitialized) return;
-        g_engineInitialized = true;
-        txtPct.textContent = '100%';
-        barFill.style.width = '100%';
-        updateUI('COMPLETE', 'Chamber Loaded');
-        launcherUi.classList.add('hidden');
-        setTimeout(() => {
-          launcherUi.style.display = 'none';
-        }, 400);
-        canvasElement.focus();
-        resumeAudioStack();
-      }
-
-      var Module = {
-        canvas: canvasElement,
-        locateFile: (p) => p,
-        totalDependencies: 0,
-        spinner: window.spinnerElement,
-        statusElement: window.statusElement,
-        progressElement: window.progressElement,
-        setStatus: (text) => {
-          if (text) updateUI('INITIALIZING', text);
-        },
-        monitorRunDependencies: (left) => {
-          if (left > 0) updateUI('MOUNTING LIBS', `Linking ${left} dynamic libraries...`);
-        },
-        print: function(text) {
-          console.log(text);
-          if (
-            text.includes('Game initializing') ||
-            text.includes('Host_Init') ||
-            text.includes('Map: background1') ||
-            text.includes('Map: testchmb_a_00') ||
-            text.includes('Cache materials') ||
-            text.includes('IDirect3DDevice9::Create')
-          ) {
-            dismissLauncher();
-          }
-        },
-        printErr: function(text) {
-          console.error(text);
-          if (text.includes('Cache materials') || text.includes('IDirect3DDevice9::Create')) {
-            dismissLauncher();
-          }
-          if (/crash|fatal error|exception/i.test(text) && !/pointer lock|GL ERROR|GL_INVALID|failed to load sound|TouchScreen/i.test(text)) {
-            showCrash(text);
-          }
-        },
-        onRuntimeInitialized: function() {
-          if (window.g_pendingResize && Module._JSRequestResize) {
-            Module._JSRequestResize(g_pendingResize[0], g_pendingResize[1]);
-            window.g_pendingResize = null;
-          }
-          resumeAudioStack();
-          setTimeout(dismissLauncher, 3000);
-        },
-        preRun: [
-          function() {
-            if (g_audioBufferReady && typeof FS !== 'undefined') {
-              unpackAudioArchive(g_audioBufferReady);
-            }
-
-            const origRemoveDep = Module.removeRunDependency;
-            if (typeof origRemoveDep === 'function') {
-              Module.removeRunDependency = function(id) {
-                if (typeof runDependencies !== 'undefined') {
-                  if (typeof runDependencies[id] === 'undefined' && (typeof dependenciesFulfilled === 'undefined' || !runDependencies)) {
-                    return;
-                  }
-                }
-                try {
-                  origRemoveDep.call(Module, id);
-                } catch(e) {}
-              };
-            }
-
-            const watchdog = setInterval(() => {
-              if (typeof FS !== 'undefined') {
-                try {
-                  const chk = FS.analyzePath('/portal/maps/testchmb_a_00.bsp');
-                  if (chk && chk.exists) {
-                    dismissLauncher();
-                    clearInterval(watchdog);
-                  }
-                } catch(e) {}
-              }
-            }, 1000);
-
-            if (typeof FS !== 'undefined') {
-              FS.syncfs = (p, cb) => {
-                const fn = (typeof p === 'function') ? p : cb;
-                if (fn) setTimeout(() => fn(null), 0);
-              };
-            }
-          }
-        ]
-      };
-
-      let _downloadMapHandler = null;
-      Object.defineProperty(Module, 'downloadMap', {
-        configurable: true,
-        enumerable: true,
-        get: () => _downloadMapHandler,
-        set: (origFn) => {
-          _downloadMapHandler = function(lock, mapName) {
-            function _release() {
-              try { Atomics.store(HEAP32, lock >> 2, 0); Atomics.notify(HEAP32, lock >> 2); } catch(e) {}
-              try { Atomics.store(HEAP32, lock, 0); Atomics.notify(HEAP32, lock); } catch(e) {}
-            }
-            if (g_audioBufferReady && typeof FS !== 'undefined') {
-              unpackAudioArchive(g_audioBufferReady);
-            }
-            window.audioLoaded = true;
-            if (window.dataLoader) {
-              window.dataLoader.loadMapWithDeps(mapName).then(_release).catch(_release);
-            } else if (typeof origFn === 'function') {
-              try { origFn(lock, mapName); } catch(e) { _release(); }
-            } else {
-              _release();
-            }
-          };
-        }
+      g_chunkAssembly[baseName] = promise;
+      promise.then(function() {
+        if (!g_keepAssembled.has(baseName)) delete g_chunkAssembly[baseName];
+      }, function() {
+        delete g_chunkAssembly[baseName];
       });
+      return promise;
+    }
 
-      async function startApp() {
-        if (!window.crossOriginIsolated) {
-          alert('SharedArrayBuffer isolation is not active yet.');
+    function addEngineDependency(id) {
+      try {
+        if (typeof addRunDependency === 'function') {
+          addRunDependency(id);
+          return true;
+        }
+        if (window.Module && typeof Module.addRunDependency === 'function') {
+          Module.addRunDependency(id);
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function removeEngineDependency(id) {
+      try {
+        if (typeof removeRunDependency === 'function') {
+          removeRunDependency(id);
+          return;
+        }
+        if (window.Module && typeof Module.removeRunDependency === 'function') {
+          Module.removeRunDependency(id);
+        }
+      } catch (e) {}
+    }
+
+    async function streamAudioArchive() {
+      if (typeof FS === 'undefined') throw new Error('Virtual filesystem is not ready');
+      const decoder = new TextDecoder();
+      const totalParts = SPLIT_FILES['portal_audio.data'];
+      let carry = new Uint8Array(0);
+      let out = null;
+      let outPath = '';
+      let remaining = 0;
+      let count = 0;
+
+      try {
+        for (let partIndex = 1; partIndex <= totalParts; partIndex++) {
+          updateUI('STAGING AUDIO', 'portal_audio.data · part ' + partIndex + '/' + totalParts);
+          const partBuf = await fetchPart('portal_audio.data', partIndex, totalParts);
+          const part = new Uint8Array(partBuf);
+          let data;
+          if (carry.length) {
+            data = new Uint8Array(carry.length + part.length);
+            data.set(carry, 0);
+            data.set(part, carry.length);
+          } else {
+            data = part;
+          }
+          let off = 0;
+          while (off < data.length) {
+            if (out !== null) {
+              const take = Math.min(remaining, data.length - off);
+              if (take > 0) {
+                const wrote = FS.write(out, data, off, take);
+                if (wrote !== take) throw new Error('Short write while extracting ' + outPath);
+                off += take;
+                remaining -= take;
+              }
+              if (remaining === 0) {
+                FS.close(out);
+                out = null;
+                count++;
+              } else {
+                break;
+              }
+              continue;
+            }
+            if (data.length - off < 8) break;
+            const view = new DataView(data.buffer, data.byteOffset + off, 8);
+            const pathLen = view.getInt32(0, true);
+            const dataLen = view.getInt32(4, true);
+            if (pathLen <= 0 || pathLen > 4096 || dataLen < 0) {
+              throw new Error('Invalid audio archive header near part ' + partIndex);
+            }
+            if (data.length - off < 8 + pathLen) break;
+            outPath = decoder.decode(data.subarray(off + 8, off + 8 + pathLen));
+            off += 8 + pathLen;
+            const slash = outPath.lastIndexOf('/');
+            const dir = slash > 0 ? outPath.slice(0, slash) : '/';
+            FS.mkdirTree(dir);
+            out = FS.open(outPath, 577);
+            remaining = dataLen;
+            if (remaining === 0) {
+              FS.close(out);
+              out = null;
+              count++;
+            }
+          }
+          carry = off < data.length ? data.slice(off) : new Uint8Array(0);
+        }
+        if (out !== null) {
+          throw new Error('Truncated audio archive while writing ' + outPath + ' (' + remaining + ' bytes missing)');
+        }
+        if (carry.length) throw new Error('Truncated audio archive header at end');
+        if (!count) throw new Error('Audio archive contained no files');
+        return count;
+      } catch (err) {
+        if (out !== null) {
+          try { FS.close(out); } catch (e) {}
+        }
+        throw err;
+      }
+    }
+
+    function startAudioExtraction() {
+      if (window.portalAudioUnpacked || window.portalAudioExtracting) return;
+      window.portalAudioExtracting = true;
+      const depAdded = addEngineDependency('portal_audio_stream');
+      updateUI('STAGING AUDIO', 'portal_audio.data · 46 parts');
+      streamAudioArchive().then(function(count) {
+        window.portalAudioExtracting = false;
+        window.portalAudioUnpacked = true;
+        window.audioLoaded = true;
+        delete g_chunkAssembly['portal_audio.data'];
+        console.log('[portal] Streamed ' + count + ' audio files into the virtual filesystem.');
+        if (depAdded) removeEngineDependency('portal_audio_stream');
+      }).catch(function(err) {
+        window.portalAudioExtracting = false;
+        window.portalAudioError = String(err && err.message ? err.message : err);
+        console.warn('[portal] Audio streaming failed:', err);
+        showCrash('Audio archive could not be loaded: ' + window.portalAudioError, 'AUDIO STARTUP FAILED');
+        if (depAdded) removeEngineDependency('portal_audio_stream');
+      });
+    }
+
+    window.fetch = async function(input, init) {
+      const url = (typeof input === 'string') ? input : (input && input.url) ? input.url : '';
+
+      if (url.includes('save_console_log')) {
+        return new Response('{"ok":true}', { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('portal_audio.data')) {
+        return new Response(new ArrayBuffer(0), { status: 200, statusText: 'OK' });
+      }
+
+      const split = getSplitTarget(url);
+      if (split) {
+        try {
+          const assembled = await assembleSplit(split);
+          return new Response(assembled, { status: 200, statusText: 'OK' });
+        } catch (e) {
+          console.error('[portal] Chunk assembly failed:', e);
+          return new Response('', { status: 503, statusText: 'Chunk unavailable' });
+        }
+      }
+
+      try {
+        const response = await originalFetch(input, init);
+        if (!response.ok && !url.includes('chunks/') && url.endsWith('.data')) {
+          const fallbackPath = 'chunks/' + url.replace(/^.*[\\/]/, '');
+          return originalFetch(fallbackPath, init);
+        }
+        return response;
+      } catch (e) {
+        if (!url.includes('chunks/') && url.endsWith('.data')) {
+          const fallbackPath = 'chunks/' + url.replace(/^.*[\\/]/, '');
+          return originalFetch(fallbackPath, init);
+        }
+        throw e;
+      }
+    };
+
+    const OrigXHR = window.XMLHttpRequest;
+    function respondXhr(xhr, buffer) {
+      try {
+        Object.defineProperty(xhr, 'status', { configurable: true, get: function() { return 200; } });
+        Object.defineProperty(xhr, 'statusText', { configurable: true, get: function() { return 'OK'; } });
+        Object.defineProperty(xhr, 'readyState', { configurable: true, get: function() { return 4; } });
+        Object.defineProperty(xhr, 'response', { configurable: true, get: function() { return buffer; } });
+        Object.defineProperty(xhr, 'responseText', { configurable: true, get: function() { return ''; } });
+      } catch (e) {}
+      const progressEvent = new ProgressEvent('progress', { loaded: buffer.byteLength, total: buffer.byteLength, lengthComputable: true });
+      try { if (typeof xhr.onprogress === 'function') xhr.onprogress(progressEvent); } catch (e) {}
+      try { if (typeof xhr.onreadystatechange === 'function') xhr.onreadystatechange(new Event('readystatechange')); } catch (e) {}
+      const loadEvent = new ProgressEvent('load', { loaded: buffer.byteLength, total: buffer.byteLength, lengthComputable: true });
+      try {
+        if (typeof xhr.onload === 'function') xhr.onload(loadEvent);
+        else xhr.dispatchEvent(loadEvent);
+      } catch (e) {}
+      try { if (typeof xhr.onloadend === 'function') xhr.onloadend(new ProgressEvent('loadend')); } catch (e) {}
+    }
+
+    window.XMLHttpRequest = function() {
+      const xhr = new OrigXHR();
+      let targetUrl = '';
+      let isPost = false;
+      const origOpen = xhr.open;
+      const origSend = xhr.send;
+
+      xhr.open = function(method, url) {
+        targetUrl = String(url || '');
+        isPost = String(method || '').toUpperCase() === 'POST';
+        return origOpen.apply(this, arguments);
+      };
+
+      xhr.send = function(body) {
+        if (isPost && targetUrl.includes('save_console_log')) {
+          setTimeout(function() {
+            try {
+              Object.defineProperty(xhr, 'status', { configurable: true, get: function() { return 200; } });
+              Object.defineProperty(xhr, 'statusText', { configurable: true, get: function() { return 'OK'; } });
+              Object.defineProperty(xhr, 'readyState', { configurable: true, get: function() { return 4; } });
+            } catch (e) {}
+            if (typeof xhr.onload === 'function') xhr.onload(new ProgressEvent('load'));
+          }, 0);
           return;
         }
 
-        if (g_launched) return;
-        g_launched = true;
+        if (targetUrl.includes('portal_audio.data')) {
+          setTimeout(function() { respondXhr(xhr, new ArrayBuffer(0)); }, 0);
+          return;
+        }
 
-        btnStart.style.display = 'none';
-        progressBox.style.display = 'block';
+        const split = getSplitTarget(targetUrl);
+        if (split) {
+          assembleSplit(split).then(function(buffer) {
+            respondXhr(xhr, buffer);
+          }).catch(function(err) {
+            console.error('[portal] Chunk XHR failed:', err);
+            try {
+              Object.defineProperty(xhr, 'readyState', { configurable: true, get: function() { return 4; } });
+              Object.defineProperty(xhr, 'status', { configurable: true, get: function() { return 503; } });
+            } catch (e) {}
+            try { if (typeof xhr.onerror === 'function') xhr.onerror(new ProgressEvent('error')); } catch (e) {}
+            try { xhr.dispatchEvent(new ProgressEvent('error')); } catch (e) {}
+          });
+          return;
+        }
 
+        return origSend.apply(this, arguments);
+      };
+      return xhr;
+    };
+
+    function syncCreditsVisibility() {
+      const pointerLocked = document.pointerLockElement === canvasElement;
+      ingameCredits.hidden = !(g_engineInitialized && !pointerLocked);
+    }
+
+    function dismissLauncher() {
+      if (g_engineInitialized) return;
+      g_engineInitialized = true;
+      updateUI('COMPLETE', 'Test chamber ready');
+      txtPct.textContent = '100%';
+      barFill.style.width = '100%';
+      launcherUi.classList.add('hidden');
+      setTimeout(function() {
+        launcherUi.style.display = 'none';
+      }, 450);
+      setTimeout(function() {
+        delete g_chunkAssembly['background1.data'];
+      }, 5000);
+      enforceCanvasCss();
+      canvasElement.focus();
+      resumeAudioStack();
+      syncCreditsVisibility();
+    }
+
+    document.addEventListener('pointerlockchange', syncCreditsVisibility);
+
+    function refreshSaveStatus() {
+      if (!('indexedDB' in window)) {
+        saveStatus.textContent = 'IndexedDB is unavailable in this browser, so progress cannot be stored.';
+        btnClearSaves.disabled = true;
+        return;
+      }
+      btnClearSaves.disabled = false;
+      if (typeof indexedDB.databases !== 'function') {
+        saveStatus.textContent = 'Portal stores saves and settings in this browser’s IndexedDB.';
+        return;
+      }
+      indexedDB.databases().then(function(dbs) {
+        const names = dbs.map(function(db) { return db.name; });
+        const found = SAVE_DB_NAMES.some(function(name) { return names.includes(name); });
+        saveStatus.textContent = found
+          ? 'Saved progress or settings were found in this browser. Clearing removes all Portal saves and settings.'
+          : 'No saved progress yet. Portal will save to this browser automatically.';
+      }).catch(function() {
+        saveStatus.textContent = 'Portal stores saves and settings in this browser’s IndexedDB.';
+      });
+    }
+
+    function closeIdbDatabases() {
+      try {
+        if (typeof IDBFS !== 'undefined' && IDBFS && IDBFS.dbs) {
+          Object.keys(IDBFS.dbs).forEach(function(name) {
+            try { IDBFS.dbs[name].close(); } catch (e) {}
+          });
+          IDBFS.dbs = {};
+        }
+      } catch (e) {}
+    }
+
+    function clearBrowserSaves() {
+      if (!('indexedDB' in window)) return;
+      const running = g_launched || g_engineInitialized;
+      if (!confirm(running
+        ? 'Clear all Portal browser saves and settings, then reload? This cannot be undone.'
+        : 'Clear all Portal browser saves and settings? This cannot be undone.')) return;
+
+      // Block IDBFS auto-persist / beforeunload sync so a reload cannot write the
+      // in-memory saves back into the databases we just deleted.
+      window.portalSkipPersist = true;
+      if (running) closeIdbDatabases();
+
+      let remaining = SAVE_DB_NAMES.length;
+      let finished = false;
+      function finish() {
+        if (finished) return;
+        finished = true;
+        if (running) {
+          try { location.reload(); } catch (e) {
+            window.portalSkipPersist = false;
+            refreshSaveStatus();
+          }
+        } else {
+          window.portalSkipPersist = false;
+          refreshSaveStatus();
+        }
+      }
+      function oneDone() {
+        remaining--;
+        if (remaining <= 0) finish();
+      }
+      SAVE_DB_NAMES.forEach(function(name) {
+        try {
+          const req = indexedDB.deleteDatabase(name);
+          req.onsuccess = oneDone;
+          req.onerror = oneDone;
+          req.onblocked = function() {
+            console.warn('[portal] Save database deletion blocked; close other Portal tabs:', name);
+          };
+        } catch (e) {
+          oneDone();
+        }
+      });
+      setTimeout(finish, running ? 4000 : 2500);
+    }
+
+    function openCredits() {
+      g_modalReturnFocus = document.activeElement;
+      creditsModal.hidden = false;
+      refreshSaveStatus();
+      btnCloseCredits.focus();
+    }
+
+    function closeCredits() {
+      creditsModal.hidden = true;
+      if (g_modalReturnFocus && typeof g_modalReturnFocus.focus === 'function') {
+        g_modalReturnFocus.focus();
+      }
+      g_modalReturnFocus = null;
+    }
+
+    btnCredits.addEventListener('click', openCredits);
+    btnIngameCredits.addEventListener('click', openCredits);
+    btnCloseCredits.addEventListener('click', closeCredits);
+    btnClearSaves.addEventListener('click', clearBrowserSaves);
+    creditsModal.addEventListener('click', function(event) {
+      if (event.target === creditsModal) closeCredits();
+    });
+    btnCrashReload.addEventListener('click', function() { location.reload(); });
+    btnCrashDismiss.addEventListener('click', hideCrash);
+
+    document.addEventListener('keydown', function(event) {
+      if (event.key === 'Escape' && !creditsModal.hidden) {
+        event.preventDefault();
+        closeCredits();
+        return;
+      }
+      if (event.key === 'Enter' && !g_launched && creditsModal.hidden && launcherUi.style.display !== 'none' && document.activeElement === document.body) {
+        event.preventDefault();
+        startApp();
+      }
+    });
+
+    var Module = {
+      canvas: canvasElement,
+      mainScriptUrlOrBlob: (function() {
+        try { return new URL('index.js', document.baseURI || window.location.href).href; }
+        catch (e) { return 'index.js'; }
+      })(),
+      locateFile: function(path) { return path; },
+      totalDependencies: 0,
+      spinner: spinnerElement,
+      statusElement: statusElement,
+      progressElement: progressElement,
+      setStatus: function(text) {
+        if (text) updateUI('INITIALIZING', text);
+      },
+      monitorRunDependencies: function(left) {
+        if (left > 0) updateUI('MOUNTING LIBS', 'Linking ' + left + ' dynamic libraries…');
+      },
+      print: function(text) {
+        console.log(text);
+        if (typeof text === 'string' && (
+          text.includes('Game initializing') ||
+          text.includes('Host_Init') ||
+          text.includes('Map: ') ||
+          text.includes('Cache materials') ||
+          text.includes('IDirect3DDevice9::Create')
+        )) {
+          dismissLauncher();
+        }
+      },
+      printErr: function(text) {
+        console.error(text);
+        if (typeof text === 'string' && (text.includes('Cache materials') || text.includes('IDirect3DDevice9::Create'))) {
+          dismissLauncher();
+        }
+        if (/crash|fatal error|exception/i.test(String(text)) && !/pointer lock|GL ERROR|GL_INVALID|failed to load sound|TouchScreen/i.test(String(text))) {
+          showCrash(text);
+        }
+      },
+      onRuntimeInitialized: function() {
+        enforceCanvasCss();
+        if (g_pendingResize && Module._JSRequestResize) {
+          Module._JSRequestResize(g_pendingResize[0], g_pendingResize[1]);
+          g_pendingResize = null;
+        }
+        resumeAudioStack();
+        try {
+          if (typeof FS !== 'undefined' && FS.analyzePath('/portal/maps/background1.bsp').exists) {
+            dismissLauncher();
+          }
+        } catch (e) {}
+        setTimeout(dismissLauncher, 60000);
+      },
+      preRun: [
+        function() {
+          startAudioExtraction();
+          const watchdog = setInterval(function() {
+            if (typeof FS === 'undefined') return;
+            try {
+              if (FS.analyzePath('/portal/maps/background1.bsp').exists) {
+                clearInterval(watchdog);
+                dismissLauncher();
+              }
+            } catch (e) {}
+          }, 1000);
+        }
+      ]
+    };
+
+    let downloadMapHandler = null;
+    Object.defineProperty(Module, 'downloadMap', {
+      configurable: true,
+      enumerable: true,
+      get: function() { return downloadMapHandler; },
+      set: function(origFn) {
+        downloadMapHandler = function(lock, mapName) {
+          function release() {
+            try {
+              Atomics.store(HEAP32, lock, 0);
+              Atomics.notify(HEAP32, lock);
+            } catch (e) {
+              console.warn('[portal] downloadMap lock release failed', e);
+            }
+          }
+          if (window.dataLoader) {
+            window.dataLoader.loadMapWithDeps(mapName).then(release, function(err) {
+              try { Module.printErr('DownloadMap error: ' + (err && err.message ? err.message : err)); } catch (e) {}
+              release();
+            });
+          } else if (typeof origFn === 'function') {
+            try { origFn(lock, mapName); } catch (e) { release(); }
+          } else {
+            release();
+          }
+        };
+      }
+    });
+
+    async function startApp() {
+      if (g_launched) return;
+      g_launched = true;
+      btnStart.disabled = true;
+      startLabel.textContent = 'STAGING ENGINE';
+
+      try {
+        const environmentReady = await ensureEnvironment();
+        if (!environmentReady) {
+          g_launched = false;
+          btnStart.disabled = false;
+          startLabel.textContent = 'ENTER TESTING TRACK';
+          return;
+        }
+
+        progressBox.hidden = false;
         resumeAudioStack();
 
-        try {
-          updateUI('STREAMING AUDIO', 'Downloading portal_audio.data (all 46 parts)...');
-          g_audioBufferReady = await assembleSplit({ baseName: 'portal_audio.data', totalParts: 46 });
-          window.audioLoaded = true;
-          console.log('[Audio Pipeline] All 46 audio chunks assembled:', (g_audioBufferReady.byteLength / (1024 * 1024)).toFixed(1), 'MB');
+        const perf = computePerfProfile();
+        window.portalRenderSize = { width: perf.width, height: perf.height };
+        window.portalPerfArgs = perf.args.slice();
+        window.portalPerfProfile = { tier: perf.tier, width: perf.width, height: perf.height, windowWidth: perf.windowWidth, windowHeight: perf.windowHeight };
+        console.info('[portal] Performance profile:', window.portalPerfProfile);
+        canvasElement.widthNative = perf.width;
+        canvasElement.heightNative = perf.height;
+        canvasElement.width = perf.width;
+        canvasElement.height = perf.height;
+        enforceCanvasCss();
 
-          updateUI('EXECUTING', 'Compiling WebAssembly core...');
-          const wasmRes = await origFetch('index.wasm');
-          if (!wasmRes.ok) throw new Error('Missing index.wasm');
-          const wasmBytes = await wasmRes.arrayBuffer();
-          const compiledModule = await WebAssembly.compile(wasmBytes);
+        updateUI('BOOTING ENGINE', 'Preparing WebAssembly runtime…');
 
-          Module.wasmBinary = wasmBytes;
-          Module.instantiateWasm = function(imports, successCallback) {
-            WebAssembly.instantiate(compiledModule, imports).then((instance) => {
-              successCallback(instance, compiledModule);
-            }).catch((err) => {
-              showCrash('WASM Instantiate Failed: ' + err);
-            });
-            return {};
-          };
+        updateUI('VERIFYING ENGINE', 'Downloading index.wasm…');
+        const wasmRes = await originalFetch('index.wasm');
+        if (!wasmRes.ok) throw new Error('Missing index.wasm (' + wasmRes.status + ')');
+        const wasmBytes = await wasmRes.arrayBuffer();
 
-          if (SPLIT_FILES['background1.data']) {
-            assembleSplit({ baseName: 'background1.data', totalParts: SPLIT_FILES['background1.data'] }).catch(() => {});
-          }
+        updateUI('COMPILING ENGINE', 'Compiling WebAssembly core…');
+        const compiledModule = await WebAssembly.compile(wasmBytes);
+        Module.wasmBinary = wasmBytes;
+        Module.instantiateWasm = function(imports, successCallback) {
+          WebAssembly.instantiate(compiledModule, imports).then(function(instance) {
+            successCallback(instance, compiledModule);
+          }).catch(function(err) {
+            showCrash('WASM instantiation failed: ' + err, 'ENGINE START FAILED');
+          });
+          return {};
+        };
 
-          updateUI('LINKING', 'Executing runtime loader...');
+        updateUI('PREFETCHING MENU', 'background1.data (7 parts)…');
+        assembleSplit({ baseName: 'background1.data', totalParts: SPLIT_FILES['background1.data'] }).catch(function(err) {
+          console.warn('[portal] Background prefetch failed:', err);
+        });
+
+        updateUI('STARTING SOURCE', 'Executing runtime loader…');
+        await new Promise(function(resolve, reject) {
           const script = document.createElement('script');
           script.type = 'text/javascript';
           script.src = 'index.js';
-          script.onerror = (e) => showCrash('Failed loading local index.js: ' + e);
+          script.onload = resolve;
+          script.onerror = function() { reject(new Error('Failed loading local index.js')); };
           document.body.appendChild(script);
-        } catch(err) {
-          showCrash(err);
-        }
+        });
+      } catch (err) {
+        g_launched = false;
+        btnStart.disabled = false;
+        startLabel.textContent = 'ENTER TESTING TRACK';
+        showCrash(err, 'STARTUP FAILED');
       }
-    </script>
-  </body>
+    }
+
+    btnStart.addEventListener('click', startApp);
+    updateEnvironmentNote();
+    setInterval(updateEnvironmentNote, 2000);
+    setInterval(enforceCanvasCss, 2000);
+    updateUI('READY', 'Awaiting launch');
+  </script>
+</body>
 </html>

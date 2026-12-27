@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Portal Webport">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#16212a"/>
+      <stop offset="1" stop-color="#070a0d"/>
+    </radialGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9ceaff"/>
+      <stop offset="1" stop-color="#0b9bd8"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd24a"/>
+      <stop offset="1" stop-color="#f26b1d"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="128" height="128" rx="22" fill="url(#bg)"/>
+  <path d="M0 96h128M0 32h128M32 0v128M96 0v128" stroke="#ffffff" stroke-opacity=".04" stroke-width="1"/>
+  <g filter="url(#glow)">
+    <ellipse cx="49" cy="64" rx="23" ry="37" fill="#031018" stroke="url(#blue)" stroke-width="9" transform="rotate(-8 49 64)"/>
+    <ellipse cx="79" cy="64" rx="23" ry="37" fill="#170b04" stroke="url(#orange)" stroke-width="9" transform="rotate(8 79 64)"/>
+  </g>
+  <ellipse cx="49" cy="64" rx="15" ry="29" fill="#0a73a1" fill-opacity=".22" transform="rotate(-8 49 64)"/>
+  <ellipse cx="79" cy="64" rx="15" ry="29" fill="#c2500d" fill-opacity=".22" transform="rotate(8 79 64)"/>
+  <circle cx="64" cy="64" r="4" fill="#f3efe5"/>
+  <path d="M16 111h96" stroke="#f3efe5" stroke-opacity=".25" stroke-width="2" stroke-linecap="round"/>
+</svg>

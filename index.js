@@ -98,33 +98,82 @@ if (ENVIRONMENT_IS_NODE) {
 	}
 })();
 
-// Force AudioContext sample rate to 44100 to prevent SDL audio pitch shift.
-// Browsers default to 48000; without this the game mixes at 44100 but plays at 48000.
 if (typeof window !== 'undefined') {
 	var OrigAC = window.AudioContext || window.webkitAudioContext;
-	window.AudioContext = function(opts) {
-		return new OrigAC(Object.assign({sampleRate: 44100}, opts || {}));
-	};
-	if (window.webkitAudioContext) window.webkitAudioContext = window.AudioContext;
+	if (OrigAC) {
+		var PortalAC = new Proxy(OrigAC, {
+			construct: function(target, args) {
+				try {
+					var opts = args.length ? args[0] : {};
+					return new target(Object.assign({}, opts || {}, {sampleRate: 44100}));
+				} catch (e) {
+					return Reflect.construct(target, args);
+				}
+			}
+		});
+		window.AudioContext = PortalAC;
+		if (window.webkitAudioContext) window.webkitAudioContext = PortalAC;
+	}
 }
 
 Module.preRun = Module.preRun || [];
 Module.preRun.push(function() {
-	// Mount IDBFS at /hl2/save/ (MOD path when HL2 gameinfo.txt is loaded).
-	// Create a symlink from /portal/save/ → /hl2/save/ as a fallback if Portal's
-	// own gameinfo.txt ends up loaded instead, so save scanning and writes
-	// (CSaveRestoreFileSystemPassthrough) hit the same directory either way.
-	FS.mkdirTree('/hl2/save');
-	FS.mount(IDBFS, {}, '/hl2/save');
+	try {
+		FS.mkdirTree('/hl2/save');
+		FS.mount(IDBFS, {autoPersist: true}, '/hl2/save');
+	} catch (e) {
+		console.error('IDBFS save mount failed', e);
+	}
 
-	// Symlink so both /hl2/save and /portal/save point to IDBFS
-	FS.mkdirTree('/portal');
-	FS.symlink('/hl2/save', '/portal/save');
+	try {
+		FS.mkdirTree('/portal');
+		FS.mkdirTree('/portal/cfg');
+		FS.mount(IDBFS, {autoPersist: true}, '/portal/cfg');
+	} catch (e) {
+		console.error('IDBFS config mount failed', e);
+	}
 
+	try {
+		FS.mkdirTree('/portal');
+		if (!FS.analyzePath('/portal/save').exists) {
+			FS.symlink('/hl2/save', '/portal/save');
+		}
+	} catch (e) {
+		if (e && e.errno !== 20) console.warn('IDBFS save symlink failed', e);
+	}
+
+	let resolveIdbReady = function() {};
+	window.portalIdbReady = false;
+	window.portalIdbPromise = new Promise(function(resolve) {
+		resolveIdbReady = resolve;
+	});
 	addRunDependency('idbfs_sync');
 	FS.syncfs(true, function(err) {
 		if (err) console.error('IDBFS sync error', err);
+		window.portalIdbReady = !err;
+		try { resolveIdbReady(); } catch (e) {}
 		removeRunDependency('idbfs_sync');
+	});
+
+	function flushIdb(reason) {
+		if (!window.portalIdbReady) return;
+		try {
+			FS.syncfs(false, function(err) {
+				if (err) console.error('IDBFS flush error (' + reason + ')', err);
+			});
+		} catch (e) {
+			console.error('IDBFS flush failed (' + reason + ')', e);
+		}
+	}
+
+	setInterval(function() {
+		if (!document.hidden) flushIdb('interval');
+	}, 20000);
+	document.addEventListener('visibilitychange', function() {
+		if (document.hidden) flushIdb('hidden');
+	});
+	window.addEventListener('pagehide', function() {
+		flushIdb('pagehide');
 	});
 });
 
@@ -136,14 +185,19 @@ Module.syncIDBFS = function(callback) {
 };
 
 if (typeof window !== 'undefined') {
+	const renderSize = (window.portalRenderSize && window.portalRenderSize.width > 0 && window.portalRenderSize.height > 0)
+		? window.portalRenderSize
+		: { width: window.innerWidth, height: window.innerHeight }
+	const perfArgs = Array.isArray(window.portalPerfArgs) ? window.portalPerfArgs : []
 	Module['arguments'] = Module['arguments'] || []
 	Module['arguments'].push(
 		'-game', 'portal',
 		'-noip',
 		'-language', 'english',
 		'-windowed',
-		'-w', String(window.innerWidth),
-		'-h', String(window.innerHeight),
+		'-w', String(renderSize.width),
+		'-h', String(renderSize.height),
+		...perfArgs,
 		'+mat_hdr_level', '0',
 		'+mat_colorcorrection', '1'
 	)
@@ -176,14 +230,20 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 	loadedMaps = {}
 
 	async loadMapWithDeps(mapName) {
-		const index = this.mapsOrdered.indexOf(mapName)
+		const advancedMatch = /^(testchmb_a_\d+)_advanced$/.exec(mapName)
+		const baseName = advancedMatch ? advancedMatch[1] : mapName
+		const index = this.mapsOrdered.indexOf(baseName)
 		if(index === -1) {
 			throw new Error(`no such map: ${mapName}`)
 		}
 
-		// load past maps and current one
+		// load past maps and current one (advanced maps reuse the base map's assets)
 		for(let i = 0; i < index + 1; i++) {
 			await this.loadMapCached(this.mapsOrdered[i])
+		}
+		if (advancedMatch) {
+			await this.loadMapCached(mapName)
+			return
 		}
 
 		// schedule next map if it exists
@@ -197,6 +257,9 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 		if(mapName in this.loadedMaps) return this.loadedMaps[mapName]
 		const promise = this.loadMap(mapName)
 		this.loadedMaps[mapName] = promise
+		promise.catch(() => {
+			if (this.loadedMaps[mapName] === promise) delete this.loadedMaps[mapName]
+		})
 		return promise
 	}
 
@@ -213,13 +276,22 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 	async loadMap(mapName) {
 		this.setProgress(mapName, 0)
 
+		// Wait for the IDBFS populate so map archives don't race with autoPersist writes.
+		if (typeof window !== 'undefined' && window.portalIdbPromise) {
+			await Promise.race([
+				window.portalIdbPromise,
+				new Promise(resolve => setTimeout(resolve, 8000))
+			])
+		}
+
 		let resolve, reject
 		const promise = new Promise((res, rej) => { resolve = res; reject = rej })
 
 		const xhr = new XMLHttpRequest()
 		xhr.responseType = 'arraybuffer'
 		xhr.onprogress = e => {
-			this.setProgress(mapName, e.loaded / e.total)
+			const total = e && e.total ? e.total : 0
+			this.setProgress(mapName, total ? e.loaded / total : 0)
 		}
 
 		xhr.onerror = () => {
@@ -227,33 +299,50 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 		}
 
 		xhr.onload = e => {
-			this.setProgress(mapName, 1)
-			const dv = new DataView(xhr.response)
+			try {
+				const status = xhr.status || 0
+				if (status && (status < 200 || status >= 300)) {
+					throw new Error(`cannot load map ${mapName}: HTTP ${status}`)
+				}
+				const response = xhr.response
+				if (!response || !response.byteLength) {
+					throw new Error(`cannot load map ${mapName}: empty or missing archive`)
+				}
+				this.setProgress(mapName, 1)
+				const dv = new DataView(response)
 
-			let offset = 0
-			
-			// data format: { pathLen: uint32le, dataLen: uint32le, path: bytes, blob: bytes }[]
-			while(offset < dv.byteLength) {
-				const pathLen = dv.getInt32(offset, true)
-				const dataLen = dv.getInt32(offset + 4, true)
-				const path = new TextDecoder().decode(new DataView(
-					dv.buffer,
-					offset + 8,
-					pathLen
-				))
-				const blob = new Uint8Array(
-					dv.buffer,
-					offset + 8 + pathLen,
-					dataLen
-				)
-				offset += 8 + pathLen + dataLen
+				let offset = 0
 
-				const dir = path.replace(/\/[^\/]+$/, '')
-				FS.mkdirTree(dir)
-				FS.writeFile(path, blob)
+				// data format: { pathLen: uint32le, dataLen: uint32le, path: bytes, blob: bytes }[]
+				while(offset < dv.byteLength) {
+					if (offset + 8 > dv.byteLength) throw new Error(`invalid archive header in ${mapName}`)
+					const pathLen = dv.getInt32(offset, true)
+					const dataLen = dv.getInt32(offset + 4, true)
+					if (pathLen <= 0 || pathLen > 4096 || dataLen < 0 || offset + 8 + pathLen + dataLen > dv.byteLength) {
+						throw new Error(`invalid archive record in ${mapName}`)
+					}
+					const path = new TextDecoder().decode(new DataView(
+						dv.buffer,
+						dv.byteOffset + offset + 8,
+						pathLen
+					))
+					const blob = new Uint8Array(
+						dv.buffer,
+						dv.byteOffset + offset + 8 + pathLen,
+						dataLen
+					)
+					offset += 8 + pathLen + dataLen
+
+					const slash = path.lastIndexOf('/')
+					const dir = slash > 0 ? path.slice(0, slash) : '/'
+					FS.mkdirTree(dir)
+					FS.writeFile(path, blob)
+				}
+
+				resolve()
+			} catch(err) {
+				reject(err)
 			}
-
-			resolve()
 		}
 		xhr.open('GET', `chunks/${mapName}.data`, true)
 		xhr.send()
@@ -263,11 +352,16 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 }
 
 async function loadAudio() {
+	if (window.portalAudioUnpacked) return;
 	try {
 		const xhr = new XMLHttpRequest()
 		xhr.responseType = 'arraybuffer'
 		await new Promise((resolve, reject) => {
 			xhr.onload = () => {
+				if (!xhr.response || xhr.response.byteLength === 0 || window.portalAudioUnpacked) {
+					resolve()
+					return
+				}
 				const dv = new DataView(xhr.response)
 				let offset = 0
 				while(offset < dv.byteLength) {
@@ -277,12 +371,19 @@ async function loadAudio() {
 					const blob = new Uint8Array(dv.buffer, offset + 8 + pathLen, dataLen)
 					offset += 8 + pathLen + dataLen
 					const dir = path.replace(/\/[^\/]+$/, '')
-					FS.mkdirTree(dir)
-					FS.writeFile(path, blob)
+					try {
+						FS.mkdirTree(dir)
+						FS.writeFile(path, blob)
+					} catch (e) {
+						console.warn('audio write failed', path, e)
+					}
 				}
+				window.portalAudioUnpacked = true
+				window.audioLoaded = true
 				resolve()
 			}
 			xhr.onerror = () => resolve()
+			xhr.onabort = () => resolve()
 			xhr.open('GET', 'chunks/portal_audio.data', true)
 			xhr.send()
 		})
@@ -293,12 +394,12 @@ async function loadAudio() {
 
 var dataLoader = globalThis.dataLoader || new DataLoader();
 globalThis.dataLoader = dataLoader;
-let audioLoaded = false
+let audioLoaded = !!window.portalAudioUnpacked;
 
 Module.downloadMap = (lock, mapName) => {
-	if(!audioLoaded) {
+	if(!audioLoaded && !window.portalAudioUnpacked) {
 		audioLoaded = true
-		loadAudio() // fire and forget; audio loads in background
+		loadAudio()
 	}
 	function _release() {
 		Atomics.store(HEAP32, lock, 0)
@@ -3607,6 +3708,7 @@ async function createWasm() {
   DB_VERSION:21,
   DB_STORE_NAME:"FILE_DATA",
   queuePersist:(mount) => {
+        if (typeof window !== 'undefined' && window.portalSkipPersist) return;
         function onPersistComplete() {
           if (mount.idbPersistState === 'again') startPersist(); // If a new sync request has appeared in between, kick off a new sync
           else mount.idbPersistState = 0; // Otherwise reset sync state back to idle to wait for a new sync later
@@ -3680,6 +3782,10 @@ async function createWasm() {
         return mnt;
       },
   syncfs:(mount, populate, callback) => {
+        if (typeof window !== 'undefined' && window.portalSkipPersist) {
+          callback(null);
+          return;
+        }
         IDBFS.getLocalSet(mount, (err, local) => {
           if (err) return callback(err);
   
@@ -33503,6 +33609,7 @@ run();
 	// fix for accidental close via browser shortcut ctrl+w, crouch+move forward obviously
 	// also sync IDBFS to persist saves
 	window.addEventListener('beforeunload', function (event) {
+		if (window.portalSkipPersist) return;
 		if (Module.syncIDBFS) {
 			FS.syncfs(false, function(err) {
 				if (err) console.error('IDBFS beforeunload sync error', err);

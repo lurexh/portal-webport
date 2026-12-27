@@ -47,6 +47,27 @@ if (ENVIRONMENT_IS_NODE) {
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
 // include: emscripten/pre.js
+// Cross-CDN fallback for jsDelivr's short-lived post-deploy 403 cache misses.
+var portalAssetCandidates = globalThis.portalAssetCandidates || function(path) {
+	var out = [];
+	var add = function(u) { if (out.indexOf(u) === -1) out.push(u); };
+	try {
+		var u = new URL(path, location.href);
+		add(u.href);
+		if (u.hostname === 'cdn.jsdelivr.net' || /\.jsdelivr\.net$/.test(u.hostname)) {
+			['fastly.jsdelivr.net', 'gcore.jsdelivr.net'].forEach(function(host) {
+				var alt = new URL(u.href);
+				alt.hostname = host;
+				add(alt.href);
+			});
+			var m = u.pathname.match(/^\/gh\/([^/]+)\/([^/@]+)@([^/]+)\/(.+)$/);
+			if (m) add('https://raw.githubusercontent.com/' + m[1] + '/' + m[2] + '/' + m[3] + '/' + m[4] + u.search);
+		}
+	} catch (e) {
+		add(path);
+	}
+	return out;
+};
 // Console log capture — buffers all output and POSTs to server on crash.
 // This captures the full RuntimeError + wasm stack that the browser console
 // shows but normal console.error hooks miss (unhandled promise rejections).
@@ -274,6 +295,39 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 		}
 	}
 
+	fetchMapBuffer(mapName, url) {
+		return new Promise((resolve, reject) => {
+			const xhr = new XMLHttpRequest()
+			xhr.responseType = 'arraybuffer'
+			xhr.onprogress = e => {
+				const total = e && e.total ? e.total : 0
+				this.setProgress(mapName, total ? e.loaded / total : 0)
+			}
+			xhr.onerror = () => {
+				const err = new Error(`cannot load map ${mapName}`)
+				err.httpStatus = xhr.status || 0
+				reject(err)
+			}
+			xhr.onload = () => {
+				const status = xhr.status || 0
+				if (status && (status < 200 || status >= 300)) {
+					const err = new Error(`cannot load map ${mapName}: HTTP ${status}`)
+					err.httpStatus = status
+					reject(err)
+					return
+				}
+				const body = xhr.response
+				if (!body || !body.byteLength) {
+					reject(new Error(`cannot load map ${mapName}: empty or missing archive`))
+					return
+				}
+				resolve(body)
+			}
+			xhr.open('GET', url, true)
+			xhr.send()
+		})
+	}
+
 	async loadMap(mapName) {
 		this.setProgress(mapName, 0)
 
@@ -287,44 +341,24 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 
 		let response
 		for (let attempt = 1; attempt <= 4; attempt++) {
-			try {
-				response = await new Promise((resolve, reject) => {
-					const xhr = new XMLHttpRequest()
-					xhr.responseType = 'arraybuffer'
-					xhr.onprogress = e => {
-						const total = e && e.total ? e.total : 0
-						this.setProgress(mapName, total ? e.loaded / total : 0)
-					}
-					xhr.onerror = () => {
-						const err = new Error(`cannot load map ${mapName}`)
-						err.httpStatus = xhr.status || 0
-						reject(err)
-					}
-					xhr.onload = () => {
-						const status = xhr.status || 0
-						if (status && (status < 200 || status >= 300)) {
-							const err = new Error(`cannot load map ${mapName}: HTTP ${status}`)
-							err.httpStatus = status
-							reject(err)
-							return
-						}
-						const body = xhr.response
-						if (!body || !body.byteLength) {
-							reject(new Error(`cannot load map ${mapName}: empty or missing archive`))
-							return
-						}
-						resolve(body)
-					}
-					xhr.open('GET', `chunks/${mapName}.data?v=${attempt}`, true)
-					xhr.send()
-				})
-				break
-			} catch (err) {
-				const status = err && (err.httpStatus || 0)
-				const retryable = !status || status === 403 || status === 408 || status === 429 || status >= 500
-				if (!retryable || attempt >= 4) throw err
-				await new Promise(resolve => setTimeout(resolve, 500 * attempt))
+			const baseUrl = `chunks/${mapName}.data?v=${attempt}`
+			const candidates = typeof portalAssetCandidates === 'function' ? portalAssetCandidates(baseUrl) : [baseUrl]
+			let attemptError = null
+			for (let ci = 0; ci < candidates.length; ci++) {
+				try {
+					response = await this.fetchMapBuffer(mapName, candidates[ci])
+					attemptError = null
+					break
+				} catch (err) {
+					attemptError = err
+					const status = err && (err.httpStatus || 0)
+					const retryable = !status || status === 403 || status === 408 || status === 429 || status >= 500
+					if (!retryable) throw err
+				}
 			}
+			if (response) break
+			if (attempt >= 4) throw attemptError
+			await new Promise(resolve => setTimeout(resolve, 500 * attempt))
 		}
 		this.setProgress(mapName, 1)
 		const dv = new DataView(response)
@@ -558,18 +592,22 @@ if (ENVIRONMENT_IS_WORKER) {
         xhr.send(null);
       });
     }
+    var candidates = typeof portalAssetCandidates === 'function' ? portalAssetCandidates(url) : [url];
     var response;
     for (var attempt = 1; attempt <= 4; attempt++) {
-      var requestUrl = url;
-      if (attempt > 1) {
-        requestUrl += (url.includes('?') ? '&' : '?') + 'retry=' + attempt;
+      for (var ci = 0; ci < candidates.length; ci++) {
+        var requestUrl = candidates[ci];
+        if (attempt > 1) {
+          requestUrl += (requestUrl.includes('?') ? '&' : '?') + 'retry=' + attempt;
+        }
+        response = await fetch(requestUrl, { credentials: 'same-origin' });
+        if (response.ok) {
+          return response.arrayBuffer();
+        }
+        var retryable = response.status === 403 || response.status === 408 || response.status === 429 || response.status >= 500;
+        if (!retryable) throw new Error(response.status + ' : ' + response.url);
       }
-      response = await fetch(requestUrl, { credentials: 'same-origin' });
-      if (response.ok) {
-        return response.arrayBuffer();
-      }
-      var retryable = response.status === 403 || response.status === 408 || response.status === 429 || response.status >= 500;
-      if (!retryable || attempt === 4) break;
+      if (attempt < 4) await new Promise(function(resolve) { setTimeout(resolve, 500 * attempt); });
     }
     throw new Error(response.status + ' : ' + response.url);
   };

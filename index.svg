@@ -1146,6 +1146,48 @@ if (typeof window === 'undefined') {
     const PRELOAD_TOTAL_FALLBACK = 1032117603;
     const SAVE_DB_NAMES = ['/hl2/save', '/portal/cfg'];
     const originalFetch = window.fetch.bind(window);
+    function portalAssetCandidates(path) {
+      const out = [];
+      const add = function(u) { if (out.indexOf(u) === -1) out.push(u); };
+      try {
+        const u = new URL(path, location.href);
+        add(u.href);
+        if (u.hostname === 'cdn.jsdelivr.net' || /\.jsdelivr\.net$/.test(u.hostname)) {
+          ['fastly.jsdelivr.net', 'gcore.jsdelivr.net'].forEach(function(host) {
+            const alt = new URL(u.href);
+            alt.hostname = host;
+            add(alt.href);
+          });
+          const m = u.pathname.match(/^\/gh\/([^/]+)\/([^/@]+)@([^/]+)\/(.+)$/);
+          if (m) add('https://raw.githubusercontent.com/' + m[1] + '/' + m[2] + '/' + m[3] + '/' + m[4] + u.search);
+        }
+      } catch (e) {
+        add(path);
+      }
+      return out;
+    }
+    window.portalAssetCandidates = portalAssetCandidates;
+    async function fetchAsset(path, maxAttempts) {
+      let lastResponse = null;
+      let lastError = null;
+      for (let attempt = 1; attempt <= (maxAttempts || 3); attempt++) {
+        const candidates = portalAssetCandidates(path + (path.includes('?') ? '&' : '?') + 'v=' + attempt);
+        for (const url of candidates) {
+          try {
+            const res = await originalFetch(url);
+            if (res.ok) return res;
+            lastResponse = res;
+            const retryable = res.status === 403 || res.status === 408 || res.status === 429 || res.status >= 500;
+            if (!retryable) return res;
+          } catch (e) {
+            lastError = e;
+          }
+        }
+        await new Promise(function(resolve) { setTimeout(resolve, 700 * attempt); });
+      }
+      if (lastResponse) return lastResponse;
+      throw lastError || new Error('Failed to fetch ' + path);
+    }
     const spinnerElement = document.createElement('div');
     const statusElement = document.createElement('div');
     const progressElement = document.createElement('progress');
@@ -1416,25 +1458,35 @@ if (typeof window === 'undefined') {
 
       function attemptFetch() {
         attempt++;
-        const url = path + '?v=' + attempt;
-        return originalFetch(url).then(function(res) {
-          if (!res.ok) {
-            const err = new Error('Failed to read chunk ' + path + ' (' + res.status + ')');
-            err.httpStatus = res.status;
-            throw err;
-          }
-          return res.arrayBuffer();
-        }).then(function(buf) {
-          if (expected !== null && buf.byteLength !== expected) {
-            throw new Error('Chunk size mismatch for ' + path + ' (got ' + buf.byteLength + ', expected ' + expected + ')');
-          }
-          updateUI(undefined, baseName + ' · part ' + partIndex + '/' + totalParts, buf.byteLength, baseName + ':' + partIndex);
-          return buf;
-        }).catch(function(err) {
+        const candidates = portalAssetCandidates(path + '?v=' + attempt);
+        let lastErr = null;
+        function tryCandidate(index) {
+          if (index >= candidates.length) return Promise.reject(lastErr || new Error('Failed to read chunk ' + path));
+          return originalFetch(candidates[index]).then(function(res) {
+            if (!res.ok) {
+              const err = new Error('Failed to read chunk ' + path + ' (' + res.status + ')');
+              err.httpStatus = res.status;
+              err.nonRetryable = !(res.status === 403 || res.status === 408 || res.status === 429 || res.status >= 500);
+              throw err;
+            }
+            return res.arrayBuffer();
+          }).then(function(buf) {
+            if (expected !== null && buf.byteLength !== expected) {
+              throw new Error('Chunk size mismatch for ' + path + ' (got ' + buf.byteLength + ', expected ' + expected + ')');
+            }
+            updateUI(undefined, baseName + ' · part ' + partIndex + '/' + totalParts, buf.byteLength, baseName + ':' + partIndex);
+            return buf;
+          }).catch(function(err) {
+            lastErr = err;
+            if (err && err.nonRetryable) throw err;
+            return tryCandidate(index + 1);
+          });
+        }
+        return tryCandidate(0).catch(function(err) {
           const status = err && err.httpStatus;
           const retryable = !status || status === 403 || status === 408 || status === 429 || status >= 500;
-          if (!retryable || attempt >= 4) throw err;
-          return new Promise(function(resolve) { setTimeout(resolve, 500 * attempt); }).then(attemptFetch);
+          if (!retryable || attempt >= 3) throw err;
+          return new Promise(function(resolve) { setTimeout(resolve, 800 * attempt); }).then(attemptFetch);
         });
       }
 
@@ -2008,15 +2060,7 @@ if (typeof window === 'undefined') {
         updateUI('BOOTING ENGINE', 'Preparing WebAssembly runtime…');
 
         updateUI('VERIFYING ENGINE', 'Downloading index.wasm…');
-        let wasmRes;
-        for (let attempt = 1; attempt <= 4; attempt++) {
-          wasmRes = await originalFetch('index.wasm?v=' + attempt);
-          if (wasmRes.ok) break;
-          const status = wasmRes.status;
-          const retryable = status === 403 || status === 408 || status === 429 || status >= 500;
-          if (!retryable || attempt === 4) break;
-          await new Promise(function(resolve) { setTimeout(resolve, 500 * attempt); });
-        }
+        const wasmRes = await fetchAsset('index.wasm', 3);
         if (!wasmRes.ok) throw new Error('Missing index.wasm (' + wasmRes.status + ')');
         const wasmBytes = await wasmRes.arrayBuffer();
 
@@ -2039,12 +2083,30 @@ if (typeof window === 'undefined') {
 
         updateUI('STARTING SOURCE', 'Executing runtime loader…');
         await new Promise(function(resolve, reject) {
-          const script = document.createElement('script');
-          script.type = 'text/javascript';
-          script.src = 'index.js?v=3';
-          script.onload = resolve;
-          script.onerror = function() { reject(new Error('Failed loading local index.js')); };
-          document.body.appendChild(script);
+          const candidates = portalAssetCandidates('index.js?v=3').filter(function(u) {
+            return !/^https:\/\/raw\.githubusercontent\.com\//.test(u);
+          });
+          let idx = 0;
+          function tryNext() {
+            if (idx >= candidates.length) {
+              reject(new Error('Failed loading local index.js'));
+              return;
+            }
+            const src = candidates[idx++];
+            const script = document.createElement('script');
+            script.type = 'text/javascript';
+            script.src = src;
+            script.onload = function() {
+              try { Module.mainScriptUrlOrBlob = src; } catch (e) {}
+              resolve();
+            };
+            script.onerror = function() {
+              if (script.parentNode) script.parentNode.removeChild(script);
+              tryNext();
+            };
+            document.body.appendChild(script);
+          }
+          tryNext();
         });
       } catch (err) {
         g_launched = false;

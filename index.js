@@ -118,6 +118,7 @@ if (typeof window !== 'undefined') {
 
 Module.preRun = Module.preRun || [];
 Module.preRun.push(function() {
+	if (typeof window === 'undefined') return;
 	try {
 		FS.mkdirTree('/hl2/save');
 		FS.mount(IDBFS, {autoPersist: true}, '/hl2/save');
@@ -352,13 +353,13 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 }
 
 async function loadAudio() {
-	if (window.portalAudioUnpacked) return;
+	if (typeof window === 'undefined' || window.portalAudioUnpacked) return;
 	try {
 		const xhr = new XMLHttpRequest()
 		xhr.responseType = 'arraybuffer'
 		await new Promise((resolve, reject) => {
 			xhr.onload = () => {
-				if (!xhr.response || xhr.response.byteLength === 0 || window.portalAudioUnpacked) {
+				if (typeof window === 'undefined' || !xhr.response || xhr.response.byteLength === 0 || window.portalAudioUnpacked) {
 					resolve()
 					return
 				}
@@ -394,10 +395,10 @@ async function loadAudio() {
 
 var dataLoader = globalThis.dataLoader || new DataLoader();
 globalThis.dataLoader = dataLoader;
-let audioLoaded = !!window.portalAudioUnpacked;
+let audioLoaded = (typeof window !== 'undefined') && !!window.portalAudioUnpacked;
 
 Module.downloadMap = (lock, mapName) => {
-	if(!audioLoaded && !window.portalAudioUnpacked) {
+	if(typeof window !== 'undefined' && !audioLoaded && !window.portalAudioUnpacked) {
 		audioLoaded = true
 		loadAudio()
 	}

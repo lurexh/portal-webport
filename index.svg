@@ -1243,13 +1243,7 @@ if (typeof window === 'undefined') {
       else if (requested === 'balanced' || requested === 'medium') tier = 'balanced';
       else if (constrained) tier = 'performance';
 
-      const pixelBudget = tier === 'performance' ? 1100000 : tier === 'balanced' ? 1600000 : 0;
-      let rw = w, rh = h;
-      if (pixelBudget && w * h > pixelBudget) {
-        const scale = Math.sqrt(pixelBudget / (w * h));
-        rw = Math.max(320, Math.round((w * scale) / 2) * 2);
-        rh = Math.max(180, Math.round((h * scale) / 2) * 2);
-      }
+      const rw = w, rh = h;
 
       let args = [];
       if (tier === 'performance') {
@@ -1318,11 +1312,12 @@ if (typeof window === 'undefined') {
 
     function notifyEngineResize(width, height) {
       if (!g_engineWindowReady) return false;
+      const css = measureViewport();
       let fn = null;
       try {
         fn = findEngineResizeFunction();
         if (fn) {
-          fn(width, height);
+          fn(css.width, css.height);
           return true;
         }
       } catch (e) {
@@ -1966,6 +1961,76 @@ if (typeof window === 'undefined') {
     }
 
     document.addEventListener('pointerlockchange', syncCreditsVisibility);
+
+    let g_touchPointer = null;
+    function emitPortalMouse(type, target, touch, buttons) {
+      const ev = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        detail: 1,
+        screenX: touch.screenX,
+        screenY: touch.screenY,
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        button: 0,
+        buttons: buttons,
+        relatedTarget: null
+      });
+      target.dispatchEvent(ev);
+    }
+
+    canvasElement.addEventListener('touchstart', function(event) {
+      if (!g_engineInitialized || g_touchPointer) return;
+      if (event.cancelable) event.preventDefault();
+      const touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) return;
+      g_touchPointer = {
+        id: touch.identifier,
+        x: touch.clientX,
+        y: touch.clientY,
+        startedAt: Date.now(),
+        moved: false
+      };
+    }, { passive: false });
+
+    canvasElement.addEventListener('touchmove', function(event) {
+      if (!g_touchPointer) return;
+      const touches = event.changedTouches || [];
+      for (let i = 0; i < touches.length; i++) {
+        const touch = touches[i];
+        if (touch.identifier !== g_touchPointer.id) continue;
+        if (Math.abs(touch.clientX - g_touchPointer.x) > 12 || Math.abs(touch.clientY - g_touchPointer.y) > 12) {
+          g_touchPointer.moved = true;
+        }
+        emitPortalMouse('mousemove', canvasElement, touch, 0);
+      }
+    }, { passive: true });
+
+    function finishPortalTouch(event, cancelled) {
+      if (!g_touchPointer) return;
+      if (event.cancelable) event.preventDefault();
+      const touches = event.changedTouches || [];
+      for (let i = 0; i < touches.length; i++) {
+        const touch = touches[i];
+        if (touch.identifier !== g_touchPointer.id) continue;
+        const state = g_touchPointer;
+        g_touchPointer = null;
+        if (cancelled || state.moved || Date.now() - state.startedAt > 1200) return;
+        canvasElement.focus();
+        emitPortalMouse('mousemove', canvasElement, touch, 0);
+        emitPortalMouse('mousedown', canvasElement, touch, 1);
+        emitPortalMouse('mouseup', canvasElement, touch, 0);
+        return;
+      }
+    }
+
+    canvasElement.addEventListener('touchend', function(event) {
+      finishPortalTouch(event, false);
+    }, { passive: false });
+    canvasElement.addEventListener('touchcancel', function(event) {
+      finishPortalTouch(event, true);
+    }, { passive: false });
 
     function refreshSaveStatus() {
       if (!('indexedDB' in window)) {

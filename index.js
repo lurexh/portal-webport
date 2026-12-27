@@ -390,6 +390,25 @@ var DataLoader = globalThis.DataLoader || class DataLoader {
 			FS.mkdirTree(dir)
 			FS.writeFile(path, blob)
 		}
+		this.ensureConsoleBackgroundFallback()
+	}
+
+	ensureConsoleBackgroundFallback() {
+		const wideVtf = '/portal/materials/console/background1_widescreen.vtf'
+		const plainVtf = '/portal/materials/console/background1.vtf'
+		const wideVmt = '/portal/materials/console/background1_widescreen.vmt'
+		const plainVmt = '/portal/materials/console/background1.vmt'
+		try {
+			if (!FS.analyzePath(plainVtf).exists && FS.analyzePath(wideVtf).exists) {
+				FS.writeFile(plainVtf, FS.readFile(wideVtf))
+			}
+			if (!FS.analyzePath(plainVmt).exists && FS.analyzePath(wideVmt).exists) {
+				const vmt = new TextDecoder().decode(FS.readFile(wideVmt)).replace(/background1_widescreen/g, 'background1')
+				FS.writeFile(plainVmt, vmt)
+			}
+		} catch (e) {
+			console.warn('console background fallback failed', e)
+		}
 	}
 }
 
@@ -30919,7 +30938,7 @@ var ASM_CONSTS = {
  642344: () => { return window.innerHeight; },  
  642375: ($0, $1) => { var buf = $0; var buflen = $1; var list = undefined; if (navigator.languages && navigator.languages.length) { list = navigator.languages; } else { var oneOfThese = navigator.userLanguage || navigator.language || navigator.browserLanguage || navigator.systemLanguage; if (oneOfThese !== undefined) { list = [ oneOfThese ]; } } if (list === undefined) { return; } var str = ""; for (var i = 0; i < list.length; i++) { var item = list[i]; if ((str.length + item.length + 1) > buflen) { break; } if (str.length > 0) { str += ","; } str += item; } str = str.replace(/-/g, "_"); if (buflen > str.length) { buflen = str.length; } for (var i = 0; i < buflen; i++) { setValue(buf + i, str.charCodeAt(i), "i8"); } },  
  643083: ($0) => { window.open(UTF8ToString($0), "_blank") },  
- 643123: ($0, $1) => { alert(UTF8ToString($0) + "\n\n" + UTF8ToString($1)); },  
+  643123: ($0, $1) => { var msg = UTF8ToString($0) + "\n\n" + UTF8ToString($1); if (typeof alert === 'function') { alert(msg); return; } console.error('[engine dialog] ' + msg); },  
  643180: ($0) => { if (!$0) { AL.alcErr = 0xA004 ; return 1; } },  
  643228: ($0) => { if (!AL.currentCtx) { err("alGetProcAddress() called without a valid context"); return 1; } if (!$0) { AL.currentCtx.err = 0xA003 ; return 1; } },  
  643376: () => { out('All memory regions:') },  
